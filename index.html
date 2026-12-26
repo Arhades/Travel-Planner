@@ -1,0 +1,418 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#F7F5F0" />
+  <meta name="description" content="Minimalist offline-first day-by-day travel planner." />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="Roam" />
+  <title>Roam — Travel Planner</title>
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app-shell">
+    <header class="app-header">
+      <div class="header-inner">
+        <button
+          id="trip-switcher-btn"
+          class="trip-switcher-btn"
+          type="button"
+          aria-haspopup="dialog"
+          aria-label="Switch or create trip"
+        >
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <path d="M12 2.5C7.86 2.5 4.5 5.8 4.5 9.88c0 5.14 6.13 10.67 6.84 11.3a1 1 0 0 0 1.32 0c.71-.63 6.84-6.16 6.84-11.3C19.5 5.8 16.14 2.5 12 2.5Z" fill="currentColor"/>
+              <circle cx="12" cy="9.8" r="2.9" fill="#FFFFFF"/>
+            </svg>
+          </span>
+          <span class="trip-switcher-text">
+            <span id="header-trip-title" class="trip-title">Roam</span>
+            <span id="header-trip-meta" class="trip-meta">Loading trips…</span>
+          </span>
+          <svg class="chevron-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6"/>
+          </svg>
+        </button>
+
+        <nav class="desktop-tabs" aria-label="Trip sections">
+          <button type="button" class="tab-btn is-active" data-tab="itinerary">Itinerary</button>
+          <button type="button" class="tab-btn" data-tab="ideas">Ideas</button>
+          <button type="button" class="tab-btn" data-tab="bookings">Bookings</button>
+          <button type="button" class="tab-btn" data-tab="packing">Packing</button>
+        </nav>
+
+        <button
+          id="settings-btn"
+          class="icon-btn"
+          type="button"
+          aria-label="Settings, backup, and print"
+          title="Settings"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/>
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main id="main-content" class="main-content">
+      <div id="sample-banner" class="sample-banner" hidden>
+        <p class="sample-banner-text">Sample trip · Explore the layout or start your own.</p>
+        <div class="sample-banner-actions">
+          <button type="button" class="btn btn-quiet btn-sm" id="delete-sample-btn">Delete sample</button>
+          <button type="button" class="btn btn-primary btn-sm" id="new-trip-from-banner-btn">New trip</button>
+        </div>
+      </div>
+
+      <div id="trip-cover-wrap" class="trip-cover-wrap" hidden>
+        <img id="trip-cover-img" class="trip-cover-img" src="" alt="" />
+      </div>
+
+      <nav id="day-jump-bar" class="day-jump-bar" aria-label="Jump to day" hidden></nav>
+
+      <section id="tab-panel" class="tab-panel" aria-live="polite"></section>
+    </main>
+
+    <nav class="mobile-tabs" aria-label="Trip sections">
+      <button type="button" class="mobile-tab-btn is-active" data-tab="itinerary">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9 6h11M9 12h11M9 18h11"/>
+          <circle cx="4" cy="6" r="1.2" fill="currentColor" stroke="none"/>
+          <circle cx="4" cy="12" r="1.2" fill="currentColor" stroke="none"/>
+          <circle cx="4" cy="18" r="1.2" fill="currentColor" stroke="none"/>
+        </svg>
+        <span>Itinerary</span>
+      </button>
+      <button type="button" class="mobile-tab-btn" data-tab="ideas">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2Z"/>
+        </svg>
+        <span>Ideas</span>
+      </button>
+      <button type="button" class="mobile-tab-btn" data-tab="bookings">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 8a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2a2 2 0 0 0 0-4V8Z"/>
+          <path d="M13 6v2M13 11v2M13 16v2"/>
+        </svg>
+        <span>Bookings</span>
+      </button>
+      <button type="button" class="mobile-tab-btn" data-tab="packing">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="4" width="16" height="16" rx="3"/>
+          <path d="m8.5 12 2.4 2.4 4.8-5"/>
+        </svg>
+        <span>Packing</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Trip Switcher Dialog -->
+  <dialog id="trip-switcher-dialog" class="sheet-dialog" aria-labelledby="trip-switcher-title">
+    <div class="dialog-header">
+      <h2 id="trip-switcher-title">Your trips</h2>
+      <button type="button" class="icon-btn dialog-close" data-close-dialog="trip-switcher-dialog" aria-label="Close">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="dialog-body">
+      <div id="trip-switcher-list" class="trip-switcher-list"></div>
+    </div>
+    <div class="dialog-footer dialog-footer-split">
+      <button type="button" class="btn btn-primary" id="switcher-new-trip-btn">New trip</button>
+      <button type="button" class="btn btn-quiet" id="switcher-edit-trip-btn">Edit current</button>
+    </div>
+  </dialog>
+
+  <!-- Trip Create / Edit Dialog -->
+  <dialog id="trip-form-dialog" class="sheet-dialog" aria-labelledby="trip-form-title">
+    <form id="trip-form" method="dialog">
+      <div class="dialog-header">
+        <h2 id="trip-form-title">New trip</h2>
+        <button type="button" class="icon-btn dialog-close" data-close-dialog="trip-form-dialog" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="dialog-body form-stack">
+        <div class="field">
+          <label for="trip-title-input">Trip title</label>
+          <input id="trip-title-input" name="title" type="text" required maxlength="80" placeholder="e.g., Lisbon Weekend" autocomplete="off" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="trip-start-input">Start date</label>
+            <input id="trip-start-input" name="startDate" type="date" required />
+          </div>
+          <div class="field">
+            <label for="trip-end-input">End date</label>
+            <input id="trip-end-input" name="endDate" type="date" required />
+          </div>
+        </div>
+        <div class="field field-compact">
+          <label for="trip-currency-input">Currency symbol (optional)</label>
+          <input id="trip-currency-input" name="currency" type="text" maxlength="4" placeholder="$" />
+        </div>
+        <div class="field">
+          <span class="field-label">Cover photo (optional)</span>
+          <div id="trip-cover-preview" class="cover-form-preview" hidden>
+            <img id="trip-cover-preview-img" src="" alt="Trip cover preview" />
+            <button type="button" class="btn btn-quiet btn-sm" id="trip-cover-remove-btn">Remove</button>
+          </div>
+          <div class="photo-input-row">
+            <label class="btn btn-secondary file-btn">
+              <input id="trip-cover-file-input" type="file" accept="image/*" hidden />
+              Upload photo
+            </label>
+            <input id="trip-cover-url-input" type="url" placeholder="Or paste image URL" />
+          </div>
+        </div>
+      </div>
+      <div class="dialog-footer dialog-footer-split">
+        <button type="button" class="btn btn-danger-quiet" id="trip-delete-btn" hidden>Delete trip</button>
+        <div class="footer-end">
+          <button type="button" class="btn btn-quiet" data-close-dialog="trip-form-dialog">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="trip-save-btn">Save trip</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Stop Add / Edit Dialog -->
+  <dialog id="stop-dialog" class="sheet-dialog" aria-labelledby="stop-dialog-title">
+    <form id="stop-form" method="dialog">
+      <div class="dialog-header">
+        <h2 id="stop-dialog-title">Add stop</h2>
+        <button type="button" class="icon-btn dialog-close" data-close-dialog="stop-dialog" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="dialog-body form-stack">
+        <div class="field">
+          <label for="stop-name-input">Place name</label>
+          <input id="stop-name-input" type="text" required maxlength="100" placeholder="e.g., Kiyomizu-dera Temple" autocomplete="off" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="stop-day-select">Day</label>
+            <select id="stop-day-select"></select>
+          </div>
+          <div class="field">
+            <label for="stop-cost-input">Cost est. (optional)</label>
+            <input id="stop-cost-input" type="number" min="0" step="any" inputmode="decimal" placeholder="0" />
+          </div>
+        </div>
+        <div class="field">
+          <span class="field-label">Category</span>
+          <div id="stop-category-picker" class="pill-picker" role="group" aria-label="Stop category"></div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="stop-start-input">Start time</label>
+            <input id="stop-start-input" type="time" />
+          </div>
+          <div class="field">
+            <label for="stop-end-input">End time</label>
+            <input id="stop-end-input" type="time" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="stop-address-input">Address or Google Maps link</label>
+          <input id="stop-address-input" type="text" maxlength="300" placeholder="Street address or https://maps.google.com/..." />
+        </div>
+        <div class="field">
+          <label for="stop-notes-input">Notes</label>
+          <textarea id="stop-notes-input" rows="2" maxlength="600" placeholder="Reserve ahead, try the matcha…"></textarea>
+        </div>
+        <div class="field">
+          <span class="field-label">Photos</span>
+          <div id="stop-photos-draft" class="photo-draft-grid"></div>
+          <div class="photo-input-row">
+            <label class="btn btn-secondary file-btn">
+              <input id="stop-photo-file-input" type="file" accept="image/*" multiple hidden />
+              Add photo
+            </label>
+            <input id="stop-photo-url-input" type="url" placeholder="Paste image URL" />
+            <button type="button" class="btn btn-secondary" id="stop-photo-url-add-btn">Add</button>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-footer dialog-footer-split">
+        <div class="footer-start">
+          <button type="button" class="btn btn-danger-quiet" id="stop-delete-btn" hidden>Delete</button>
+          <button type="button" class="btn btn-quiet" id="stop-to-ideas-btn" hidden>Move to Ideas</button>
+        </div>
+        <div class="footer-end">
+          <button type="button" class="btn btn-quiet" data-close-dialog="stop-dialog">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="stop-save-btn">Save stop</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Idea Add / Edit Dialog -->
+  <dialog id="idea-dialog" class="sheet-dialog" aria-labelledby="idea-dialog-title">
+    <form id="idea-form" method="dialog">
+      <div class="dialog-header">
+        <h2 id="idea-dialog-title">Add idea</h2>
+        <button type="button" class="icon-btn dialog-close" data-close-dialog="idea-dialog" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="dialog-body form-stack">
+        <div class="field">
+          <label for="idea-name-input">Place name</label>
+          <input id="idea-name-input" type="text" required maxlength="100" placeholder="e.g., Philosopher's Path" autocomplete="off" />
+        </div>
+        <div class="field">
+          <span class="field-label">Category</span>
+          <div id="idea-category-picker" class="pill-picker" role="group" aria-label="Idea category"></div>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="idea-address-input">Address or Maps link</label>
+            <input id="idea-address-input" type="text" maxlength="300" placeholder="Neighborhood, address, or URL" />
+          </div>
+          <div class="field field-narrow">
+            <label for="idea-cost-input">Cost est.</label>
+            <input id="idea-cost-input" type="number" min="0" step="any" inputmode="decimal" placeholder="0" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="idea-notes-input">Notes</label>
+          <textarea id="idea-notes-input" rows="2" maxlength="600" placeholder="Why go, best time of day…"></textarea>
+        </div>
+      </div>
+      <div class="dialog-footer dialog-footer-split">
+        <button type="button" class="btn btn-danger-quiet" id="idea-delete-btn" hidden>Delete</button>
+        <div class="footer-end">
+          <button type="button" class="btn btn-quiet" data-close-dialog="idea-dialog">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="idea-save-btn">Save idea</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Booking Add / Edit Dialog -->
+  <dialog id="booking-dialog" class="sheet-dialog" aria-labelledby="booking-dialog-title">
+    <form id="booking-form" method="dialog">
+      <div class="dialog-header">
+        <h2 id="booking-dialog-title">Add booking</h2>
+        <button type="button" class="icon-btn dialog-close" data-close-dialog="booking-dialog" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="dialog-body form-stack">
+        <div class="field">
+          <span class="field-label">Type</span>
+          <div id="booking-type-picker" class="pill-picker" role="group" aria-label="Booking type"></div>
+        </div>
+        <div class="field">
+          <label for="booking-title-input">Title / provider</label>
+          <input id="booking-title-input" type="text" required maxlength="120" placeholder="e.g., Hotel Kanra Kyoto" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="booking-datetime-input">Date &amp; time</label>
+          <input id="booking-datetime-input" type="text" maxlength="120" placeholder="e.g., May 15, 15:00 – May 17, 11:00" />
+        </div>
+        <div class="field">
+          <label for="booking-code-input">Confirmation / reference code</label>
+          <input id="booking-code-input" type="text" maxlength="80" placeholder="e.g., KNR-48291" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="booking-notes-input">Notes</label>
+          <textarea id="booking-notes-input" rows="2" maxlength="600" placeholder="Terminal, gate, address, door PIN…"></textarea>
+        </div>
+      </div>
+      <div class="dialog-footer dialog-footer-split">
+        <button type="button" class="btn btn-danger-quiet" id="booking-delete-btn" hidden>Delete</button>
+        <div class="footer-end">
+          <button type="button" class="btn btn-quiet" data-close-dialog="booking-dialog">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="booking-save-btn">Save booking</button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Settings & Backup Dialog -->
+  <dialog id="settings-dialog" class="sheet-dialog" aria-labelledby="settings-title">
+    <div class="dialog-header">
+      <h2 id="settings-title">Settings &amp; backup</h2>
+      <button type="button" class="icon-btn dialog-close" data-close-dialog="settings-dialog" aria-label="Close">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div class="dialog-body settings-list">
+      <div class="settings-row">
+        <div>
+          <p class="settings-label">Offline storage</p>
+          <p class="settings-desc" id="offline-status-text">All trips and photos are stored locally in this browser.</p>
+        </div>
+        <span id="connection-badge" class="status-pill">Ready</span>
+      </div>
+      <div class="settings-row">
+        <div>
+          <p class="settings-label">Export JSON backup</p>
+          <p class="settings-desc">Save all trips, bookings, packing lists, and photos to a file.</p>
+        </div>
+        <button type="button" class="btn btn-secondary" id="export-json-btn">Export</button>
+      </div>
+      <div class="settings-row">
+        <div>
+          <p class="settings-label">Import JSON backup</p>
+          <p class="settings-desc">Restore trips from a previously exported Roam backup file.</p>
+        </div>
+        <label class="btn btn-secondary file-btn">
+          <input id="import-json-input" type="file" accept="application/json,.json" hidden />
+          Import
+        </label>
+      </div>
+      <div class="settings-row">
+        <div>
+          <p class="settings-label">Print / Save as PDF</p>
+          <p class="settings-desc">Generate a clean printable view of the active trip.</p>
+        </div>
+        <button type="button" class="btn btn-secondary" id="print-trip-btn">Print</button>
+      </div>
+      <div class="settings-row">
+        <div>
+          <p class="settings-label">Sample trip</p>
+          <p class="settings-desc">Add the 2-day Kyoto example trip to explore features.</p>
+        </div>
+        <button type="button" class="btn btn-quiet" id="load-sample-btn">Load Kyoto</button>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- Photo Lightbox -->
+  <dialog id="lightbox-dialog" class="lightbox-dialog" aria-label="Photo viewer">
+    <button type="button" class="lightbox-close icon-btn" data-close-dialog="lightbox-dialog" aria-label="Close photo viewer">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+    <div class="lightbox-stage">
+      <button type="button" class="lightbox-nav icon-btn" id="lightbox-prev-btn" aria-label="Previous photo" hidden>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>
+      </button>
+      <img id="lightbox-img" class="lightbox-img" src="" alt="" />
+      <button type="button" class="lightbox-nav icon-btn" id="lightbox-next-btn" aria-label="Next photo" hidden>
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg>
+      </button>
+    </div>
+    <p id="lightbox-caption" class="lightbox-caption"></p>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <!-- Dedicated Print View -->
+  <article id="print-sheet" class="print-sheet" aria-hidden="true"></article>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

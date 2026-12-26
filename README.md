@@ -1,0 +1,34 @@
+# Roam — Offline Travel Planner PWA
+
+Minimalist, mobile-first, 100% offline day-by-day travel planner inspired by Wanderlog. No account, no server, no API keys.
+
+## Features
+- **Multi-trip switcher:** Create, edit, and switch between trips with dates, optional currency symbol, and optional cover photo.
+- **Day-by-day vertical timeline:** Auto-generated days from trip dates, sticky horizontal day-jump bar, numbered coral pins, daily transit & cost summary, drag-and-drop or up/down reordering, and move-to-another-day.
+- **Place cards:** Time ranges, category pills, Google Maps link (opens in a new tab), notes, optional cost estimate, and multiple photos (compressed client-side and stored in IndexedDB) with a tap-to-view lightbox.
+- **Commute connectors:** Tap between any two stops to set mode (walk, train, drive, bus, bike, ferry), duration, and optional transit note.
+- **Companion tabs:** **Ideas** (with one-tap Assign to Day), **Bookings** (confirmation codes with one-tap Copy), and **Packing** (live counter, categories, Uncheck all, and starter checklist).
+- **Backup & print:** Export/import full JSON backups (including photos) and a clean Print / Save-as-PDF itinerary view inside Settings.
+- **100% offline:** Full app shell cached by `sw.js`, all trips and photos stored locally in `IndexedDB`.
+
+## Local Preview & Tests
+```bash
+# Run unit tests
+node test.mjs
+
+# Serve locally (required for Service Worker & ES modules)
+python -m http.server 8000
+```
+Open `http://localhost:8000`.
+
+## Deploy
+Because Roam uses plain static HTML/CSS/JS with no build step, deploy the `Travel-Planner` folder directly:
+- **Vercel:** Run `vercel` inside `Travel-Planner/` (or connect the repo with Root Directory set to `Travel-Planner` and no build command).
+- **Netlify:** Drag and drop the `Travel-Planner/` folder onto Netlify Drop, or connect the repo with Publish Directory `Travel-Planner`.
+- **GitHub Pages:** Push to a repo and enable **Settings → Pages → Deploy from branch** pointing to this folder (`.nojekyll` is already included).
+
+## Install on Phone ("Add to Home Screen")
+- **iOS (Safari):** Open the deployed HTTPS URL, tap **Share** → **Add to Home Screen** → **Add**.
+- **Android (Chrome):** Open the deployed HTTPS URL, tap the **⋮ menu** → **Install app** (or **Add to Home screen**).
+
+Open the app once while online so the service worker caches all files for offline flights and trips abroad.

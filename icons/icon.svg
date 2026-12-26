@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Roam Travel Planner">
+  <rect width="512" height="512" rx="112" fill="#F7F5F0"/>
+  <rect x="24" y="24" width="464" height="464" rx="92" fill="none" stroke="#E6E2D8" stroke-width="6"/>
+  <path d="M168 356c0-54 88-60 88-112s88-58 88-100" fill="none" stroke="#C9462C" stroke-width="24" stroke-linecap="round" stroke-dasharray="1 36" opacity="0.32"/>
+  <path d="M256 108c-59.6 0-108 47.4-108 106 0 74.2 84.5 162.8 100.3 178.7a10.9 10.9 0 0 0 15.4 0C279.5 376.8 364 288.2 364 214c0-58.6-48.4-106-108-106z" fill="#C9462C"/>
+  <circle cx="256" cy="212" r="44" fill="#F7F5F0"/>
+  <circle cx="256" cy="212" r="16" fill="#C9462C"/>
+</svg>
