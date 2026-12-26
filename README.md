@@ -9,7 +9,17 @@ Minimalist, mobile-first, 100% offline day-by-day travel planner inspired by Wan
 - **Commute connectors:** Tap between any two stops to set mode (walk, train, drive, bus, bike, ferry), duration, and optional transit note.
 - **Companion tabs:** **Ideas** (country/category filters, `Pick a Spot` randomizer, one-tap Assign to Day), **Bookings** (confirmation codes with one-tap Copy), **Packing** (live counter, categories, Uncheck all, starter checklist), and **History** (visited places across all trips with ratings, "Go again?" verdicts, vibe tags, practical tips, search, summary strip, Share Spot copy, and Add-to-Trip).
 - **Backup & print:** Export/import full JSON backups (including countries, history reviews, and photos) and a clean Print / Save-as-PDF itinerary view inside Settings.
+- **Couple Sync (Supabase):** Optional email/password sign-in with a shared space invite code, Realtime live updates, private Storage photo sync, and offline-first conflict-safe merging on top of `IndexedDB`.
 - **100% offline:** Full app shell cached by `sw.js`, all trips and photos stored locally in `IndexedDB`.
+
+## Couple Sync Setup (Already Linked)
+Roam is connected to the `Roam Travel Planner` Supabase project (`supabase-config.js`, schema in `supabase-schema.sql`):
+1. Open the cloud icon in the header (or **Settings → Couple Sync**).
+2. Create an account (or sign in) with your email and password.
+3. One partner clicks **Create space & get invite code** and shares the `ROAM-XXXXXXXX` code.
+4. The other partner creates an account, pastes the invite code into **Join shared space**, and both stay synced live (edits made offline queue automatically and merge when back online).
+
+> Tip: If you deploy to a public HTTPS URL (Vercel / Netlify / GitHub Pages), add that URL under **Authentication → URL Configuration** in your Supabase dashboard so email confirmation links redirect back to your app.
 
 ## Local Preview & Tests
 ```bash

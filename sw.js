@@ -1,5 +1,5 @@
 // Bump VERSION whenever deploying changes to cached app files.
-const VERSION = "v2";
+const VERSION = "v3";
 const CACHE = `roam-travel-${VERSION}`;
 
 const SHELL = [
@@ -8,6 +8,8 @@ const SHELL = [
   "styles.css",
   "db.js",
   "store.js",
+  "supabase-config.js",
+  "sync.js",
   "app.js",
   "manifest.json",
   "icons/icon.svg",

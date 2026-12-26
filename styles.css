@@ -1872,6 +1872,149 @@ a {
   white-space: nowrap;
 }
 
+/* ---------- Couple Sync (Supabase) ---------- */
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.sync-btn {
+  position: relative;
+}
+
+.sync-dot {
+  position: absolute;
+  top: 9px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--border-strong);
+  border: 2px solid var(--bg);
+}
+
+.sync-dot.is-synced {
+  background: #1E5B47;
+}
+
+.sync-dot.is-dirty {
+  background: #B45309;
+}
+
+.sync-dot.is-offline {
+  background: var(--accent);
+}
+
+.sync-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 14px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+}
+
+.sync-mode-btn {
+  min-height: 40px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 0.86rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.sync-mode-btn.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.08);
+}
+
+.sync-section {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--bg-subtle);
+}
+
+.sync-section:first-child {
+  padding-top: 0;
+}
+
+.sync-section:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.sync-section-title {
+  margin: 0 0 8px;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.sync-notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+
+.sync-notice.is-error {
+  border-color: #F2C9BE;
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.sync-notice.is-ok {
+  border-color: #B7DEC9;
+  background: var(--cat-sight-bg);
+  color: var(--cat-sight-ink);
+}
+
+.sync-space-card {
+  padding: 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.sync-space-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sync-space-name {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.sync-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sync-muted {
+  margin: 8px 0 0;
+  font-size: 0.8rem;
+  color: var(--ink-2);
+}
+
 /* ---------- Desktop Breakpoint ---------- */
 @media (min-width: 768px) {
   .desktop-tabs {

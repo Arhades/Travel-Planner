@@ -37,6 +37,7 @@ import {
   loadStarterPacking,
   markIdeaVisited,
   markStopVisited,
+  mergeStates,
   migrateState,
   moveStopToDay,
   moveStopToIdeas,
@@ -473,5 +474,36 @@ assert.equal(
     .stopsByDay["2026-10-01"].find((s) => s.id === inheritedStop.stop.id).historyId,
   ""
 );
+
+// --- Couple Sync union merge (offline concurrent edits) ---
+const baseSeed = createSeedState().state;
+const partnerCopy = JSON.parse(JSON.stringify(baseSeed));
+const localEdited = addStop(baseSeed, "trip_kyoto_sample", "2026-05-15", {
+  name: "My Offline Cafe",
+  category: "Food",
+}).state;
+const remoteEdited = addIdea(
+  addHistoryItem(partnerCopy, {
+    name: "Partner Ramen Spot",
+    country: "Japan",
+    category: "Food",
+    visitDate: "2026-05-17",
+    rating: 5,
+    goAgain: "Definitely",
+  }).state,
+  "trip_kyoto_sample",
+  { name: "Partner Idea", country: "Japan", category: "Shopping" }
+).state;
+const mergedRes = mergeStates(localEdited, remoteEdited);
+const mergedKyoto = mergedRes.trips.find((t) => t.id === "trip_kyoto_sample");
+assert.equal(mergedKyoto.stopsByDay["2026-05-15"].some((s) => s.name === "My Offline Cafe"), true);
+assert.equal(mergedKyoto.ideas.some((i) => i.name === "Partner Idea"), true);
+assert.equal(mergedRes.history.some((h) => h.name === "Partner Ramen Spot"), true);
+// Sample trip replaced when non-sample shares same id
+const realTrip = updateTrip(partnerCopy, "trip_kyoto_sample", { isSample: false, title: "Our Real Kyoto" }).state;
+assert.equal(mergeStates(baseSeed, realTrip).trips[0].title, "Our Real Kyoto");
+// Unique trips from both sides are preserved
+const extraRemote = createTrip(partnerCopy, { title: "Osaka Side Trip", startDate: "2026-05-18", endDate: "2026-05-19" }).state;
+assert.equal(mergeStates(baseSeed, extraRemote).trips.length, 2);
 
 console.log("All Travel Planner store tests passed.");

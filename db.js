@@ -54,6 +54,20 @@ export async function saveState(state) {
   await txDone(tx);
 }
 
+export async function loadMeta(key) {
+  const db = await openDB();
+  const tx = db.transaction(STATE_STORE, "readonly");
+  const result = await reqPromise(tx.objectStore(STATE_STORE).get(key));
+  return result || null;
+}
+
+export async function saveMeta(key, value) {
+  const db = await openDB();
+  const tx = db.transaction(STATE_STORE, "readwrite");
+  tx.objectStore(STATE_STORE).put(value, key);
+  await txDone(tx);
+}
+
 export async function getPhoto(id) {
   const db = await openDB();
   const tx = db.transaction(PHOTOS_STORE, "readonly");

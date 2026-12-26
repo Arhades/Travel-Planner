@@ -345,6 +345,89 @@ export function migrateState(rawState) {
   };
 }
 
+function mergeById(primary, secondary) {
+  const seen = new Set();
+  const out = [];
+  for (const item of primary || []) {
+    if (!item || typeof item !== "object" || !item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  for (const item of secondary || []) {
+    if (!item || typeof item !== "object" || !item.id || seen.has(item.id)) continue;
+    seen.add(item.id);
+    out.push(item);
+  }
+  return out;
+}
+
+/**
+ * Pure conflict-safe union merge used when both partners edit offline before syncing.
+ * Preserves local edits on matching IDs and appends unique items from the remote state.
+ */
+export function mergeStates(localRaw, remoteRaw) {
+  const local = migrateState(localRaw);
+  const remote = migrateState(remoteRaw);
+
+  const remoteTripMap = new Map(remote.trips.map((t) => [t.id, t]));
+  const mergedTrips = [];
+  const seenTrips = new Set();
+
+  for (const lt of local.trips) {
+    if (!lt || !lt.id) continue;
+    seenTrips.add(lt.id);
+    const rt = remoteTripMap.get(lt.id);
+    if (!rt) {
+      mergedTrips.push(lt);
+      continue;
+    }
+    const base = lt.isSample && !rt.isSample ? rt : lt;
+    const other = base === lt ? rt : lt;
+    const dayKeys = new Set([
+      ...Object.keys(base.stopsByDay || {}),
+      ...Object.keys(other.stopsByDay || {}),
+    ]);
+    const stopsByDay = {};
+    for (const dayKey of dayKeys) {
+      stopsByDay[dayKey] = mergeById(base.stopsByDay?.[dayKey], other.stopsByDay?.[dayKey]);
+    }
+    mergedTrips.push({
+      ...base,
+      stopsByDay,
+      ideas: mergeById(base.ideas, other.ideas),
+      bookings: mergeById(base.bookings, other.bookings),
+      packing: mergeById(base.packing, other.packing),
+    });
+  }
+
+  for (const rt of remote.trips) {
+    if (rt && rt.id && !seenTrips.has(rt.id)) {
+      mergedTrips.push(rt);
+    }
+  }
+
+  const history = mergeById(local.history, remote.history).sort((a, b) => {
+    const dateCmp = String(b.visitDate || "").localeCompare(String(a.visitDate || ""));
+    if (dateCmp !== 0) return dateCmp;
+    return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+  });
+
+  const activeTripId = mergedTrips.some((t) => t.id === local.activeTripId)
+    ? local.activeTripId
+    : mergedTrips.some((t) => t.id === remote.activeTripId)
+      ? remote.activeTripId
+      : mergedTrips.length
+        ? mergedTrips[0].id
+        : null;
+
+  return {
+    version: SCHEMA_VERSION,
+    activeTripId,
+    trips: mergedTrips,
+    history,
+  };
+}
+
 function updateTripById(state, tripId, updater) {
   const idx = state.trips.findIndex((t) => t.id === tripId);
   if (idx === -1) return state;

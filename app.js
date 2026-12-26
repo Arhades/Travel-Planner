@@ -44,6 +44,7 @@ import {
   loadStarterPacking,
   markIdeaVisited,
   markStopVisited,
+  mergeStates,
   migrateState,
   moveStopToDay,
   moveStopToIdeas,
@@ -64,13 +65,27 @@ import {
 } from "./store.js";
 import {
   compressImageFile,
+  getPhoto,
   getPhotos,
+  loadMeta,
   loadState,
   prunePhotos,
   putPhoto,
   putPhotos,
+  saveMeta,
   saveState,
 } from "./db.js";
+import {
+  createCoupleSpace,
+  fetchMySpace,
+  getSession,
+  joinCoupleSpace,
+  pullStateFromCloud,
+  pushStateToCloud,
+  signIn,
+  signOut,
+  subscribeToSpace,
+} from "./sync.js";
 
 // --- Consistent crisp stroke icons (1.9px rounded stroke) ---
 const ICONS = {
@@ -117,6 +132,24 @@ let lightboxCtx = { photos: [], index: 0 };
 let dragCtx = null; // { dayDate, stopId }
 let dayObserver = null;
 let toastTimer = null;
+
+// --- Couple Sync Runtime State ---
+const SYNC_META_KEY = "syncMeta";
+let syncMeta = {
+  spaceId: "",
+  spaceName: "",
+  inviteCode: "",
+  lastRevision: 1,
+  dirty: false,
+  uploadedPhotoIds: [],
+};
+let syncUser = null;
+let syncPhase = "idle"; // idle | syncing | synced | offline | error
+let syncAuthMode = "signin"; // signin | signup
+let syncDialogNotice = null; // { kind: 'error'|'ok'|'info', text }
+let syncUnsub = null;
+let syncDebounceTimer = null;
+let syncInFlight = false;
 
 // --- Helpers ---
 function esc(str) {
@@ -175,13 +208,342 @@ function showToast(message) {
   }, 2600);
 }
 
-async function persist(nextState) {
+async function persist(nextState, { skipSync = false } = {}) {
   state = nextState;
   try {
     await saveState(state);
   } catch (err) {
     console.error("Failed to save state:", err);
     showToast("Could not save changes locally.");
+  }
+  if (!skipSync && syncMeta.spaceId) {
+    syncMeta.dirty = true;
+    await saveSyncMeta();
+    updateSyncIndicators();
+    scheduleCloudPush();
+  }
+}
+
+async function saveSyncMeta() {
+  try {
+    await saveMeta(SYNC_META_KEY, syncMeta);
+  } catch {
+    // Non-fatal: app stays usable locally.
+  }
+}
+
+function getUploadedPhotoSet() {
+  return new Set(Array.isArray(syncMeta.uploadedPhotoIds) ? syncMeta.uploadedPhotoIds : []);
+}
+
+function updateSyncIndicators() {
+  const dot = document.getElementById("sync-dot");
+  const desc = document.getElementById("settings-sync-desc");
+  const online = navigator.onLine !== false;
+  if (dot) {
+    dot.classList.remove("is-synced", "is-dirty", "is-offline");
+    if (syncMeta.spaceId) {
+      if (!online) dot.classList.add("is-offline");
+      else if (syncMeta.dirty) dot.classList.add("is-dirty");
+      else if (syncPhase === "synced") dot.classList.add("is-synced");
+    }
+  }
+  if (desc) {
+    if (syncMeta.spaceId) {
+      desc.textContent = !online
+        ? `Offline · "${syncMeta.spaceName || "Shared space"}" will sync when back online.`
+        : syncMeta.dirty
+          ? `Pending changes · "${syncMeta.spaceName || "Shared space"}"`
+          : `Connected to "${syncMeta.spaceName || "Shared space"}" · Live`;
+    } else if (syncUser) {
+      desc.textContent = `Signed in as ${syncUser.email}. Create or join a shared space.`;
+    } else {
+      desc.textContent = "Share trips, photos, and history live with your partner.";
+    }
+  }
+}
+
+function scheduleCloudPush() {
+  if (!syncMeta.spaceId || navigator.onLine === false) return;
+  clearTimeout(syncDebounceTimer);
+  syncDebounceTimer = setTimeout(() => {
+    flushCloudPush().catch(() => {});
+  }, 600);
+}
+
+async function applyDownloadedPhotos(downloaded) {
+  const entries = Object.entries(downloaded || {});
+  if (!entries.length) return;
+  await putPhotos(downloaded);
+  for (const [id, dataUrl] of entries) photoCache.set(id, dataUrl);
+}
+
+async function flushCloudPush() {
+  if (!syncMeta.spaceId || !syncUser || syncInFlight || navigator.onLine === false) return;
+  syncInFlight = true;
+  syncPhase = "syncing";
+  updateSyncIndicators();
+  try {
+    const uploadedSet = getUploadedPhotoSet();
+    const res = await pushStateToCloud({
+      spaceId: syncMeta.spaceId,
+      state,
+      lastRevision: syncMeta.lastRevision,
+      getLocalPhotoFn: async (id) => photoCache.get(id) || (await getPhoto(id)),
+      hasLocalPhotoFn: (id) => photoCache.has(id),
+      uploadedSet,
+    });
+    await applyDownloadedPhotos(res.downloadedPhotos);
+    syncMeta = {
+      ...syncMeta,
+      lastRevision: res.revision,
+      dirty: false,
+      uploadedPhotoIds: Array.from(uploadedSet),
+    };
+    await saveSyncMeta();
+    if (res.merged && res.state) {
+      state = migrateState(res.state);
+      await saveState(state);
+      await hydratePhotosForState(state);
+      renderApp();
+      showToast("Merged partner's changes.");
+    }
+    syncPhase = "synced";
+  } catch (err) {
+    console.warn("Cloud push deferred:", err);
+    syncPhase = navigator.onLine === false ? "offline" : "error";
+  } finally {
+    syncInFlight = false;
+    updateSyncIndicators();
+    if (document.getElementById("sync-dialog")?.open) renderSyncDialog();
+  }
+}
+
+async function pullFromCloud({ quiet = false } = {}) {
+  if (!syncMeta.spaceId || !syncUser || syncInFlight || navigator.onLine === false) return;
+  syncInFlight = true;
+  syncPhase = "syncing";
+  updateSyncIndicators();
+  try {
+    const uploadedSet = getUploadedPhotoSet();
+    const res = await pullStateFromCloud({
+      spaceId: syncMeta.spaceId,
+      localState: state,
+      dirty: Boolean(syncMeta.dirty),
+      getLocalPhotoFn: async (id) => photoCache.get(id) || (await getPhoto(id)),
+      hasLocalPhotoFn: (id) => photoCache.has(id),
+      uploadedSet,
+    });
+    await applyDownloadedPhotos(res.downloadedPhotos);
+    const nextState = migrateState(res.state);
+    const changed = JSON.stringify(nextState) !== JSON.stringify(state);
+    syncMeta = {
+      ...syncMeta,
+      lastRevision: res.revision,
+      dirty: false,
+      uploadedPhotoIds: Array.from(uploadedSet),
+    };
+    await saveSyncMeta();
+    if (changed) {
+      state = nextState;
+      await saveState(state);
+      await hydratePhotosForState(state);
+      renderApp();
+      if (!quiet) showToast(res.merged ? "Synced & merged updates." : "Synced partner's update.");
+    }
+    syncPhase = "synced";
+  } catch (err) {
+    console.warn("Cloud pull failed:", err);
+    syncPhase = navigator.onLine === false ? "offline" : "error";
+    if (!quiet) syncDialogNotice = { kind: "error", text: err.message || "Could not sync right now." };
+  } finally {
+    syncInFlight = false;
+    updateSyncIndicators();
+    if (document.getElementById("sync-dialog")?.open) renderSyncDialog();
+  }
+}
+
+async function startRealtimeSubscription() {
+  if (syncUnsub) {
+    syncUnsub();
+    syncUnsub = null;
+  }
+  if (!syncMeta.spaceId || !syncUser || navigator.onLine === false) return;
+  try {
+    syncUnsub = await subscribeToSpace(syncMeta.spaceId, (payload) => {
+      const incomingRev = Number(payload?.new?.revision || 0);
+      if (incomingRev > Number(syncMeta.lastRevision || 0)) {
+        pullFromCloud({ quiet: false });
+      }
+    });
+  } catch (err) {
+    console.warn("Realtime subscription skipped:", err);
+  }
+}
+
+async function connectSpace(space) {
+  syncMeta = {
+    spaceId: space.id,
+    spaceName: space.name,
+    inviteCode: space.inviteCode,
+    lastRevision: 1,
+    dirty: false,
+    uploadedPhotoIds: [],
+  };
+  await saveSyncMeta();
+  await pullFromCloud({ quiet: true });
+  await startRealtimeSubscription();
+  updateSyncIndicators();
+}
+
+async function refreshSyncSession({ quiet = true } = {}) {
+  if (navigator.onLine === false) {
+    syncPhase = "offline";
+    updateSyncIndicators();
+    return;
+  }
+  try {
+    const session = await getSession();
+    syncUser = session?.user || null;
+    if (!syncUser) {
+      if (syncUnsub) {
+        syncUnsub();
+        syncUnsub = null;
+      }
+      syncPhase = "idle";
+      updateSyncIndicators();
+      return;
+    }
+    const space = await fetchMySpace();
+    if (space) {
+      const changedSpace = syncMeta.spaceId !== space.id;
+      syncMeta = {
+        ...syncMeta,
+        spaceId: space.id,
+        spaceName: space.name,
+        inviteCode: space.inviteCode,
+        lastRevision: changedSpace ? 1 : syncMeta.lastRevision,
+      };
+      await saveSyncMeta();
+      await pullFromCloud({ quiet });
+      await startRealtimeSubscription();
+    } else {
+      syncMeta = { ...syncMeta, spaceId: "", spaceName: "", inviteCode: "" };
+      await saveSyncMeta();
+    }
+  } catch (err) {
+    if (!quiet) syncDialogNotice = { kind: "error", text: err.message || "Could not connect to Supabase." };
+  } finally {
+    updateSyncIndicators();
+    if (document.getElementById("sync-dialog")?.open) renderSyncDialog();
+  }
+}
+
+function renderSyncDialog() {
+  const body = document.getElementById("sync-dialog-body");
+  if (!body) return;
+  const online = navigator.onLine !== false;
+  const noticeHtml = syncDialogNotice
+    ? `<p class="sync-notice ${syncDialogNotice.kind === "error" ? "is-error" : syncDialogNotice.kind === "ok" ? "is-ok" : ""}">${esc(syncDialogNotice.text)}</p>`
+    : "";
+
+  if (!online && !syncUser && !syncMeta.spaceId) {
+    body.innerHTML = `
+      <p class="sync-notice is-error">You're offline. All trips, photos, and history stay saved locally—sign in once you're back online.</p>
+    `;
+    return;
+  }
+
+  if (syncUser && syncMeta.spaceId) {
+    const pillLabel = !online
+      ? "Offline · saved locally"
+      : syncPhase === "syncing"
+        ? "Syncing…"
+        : syncMeta.dirty
+          ? "Pending sync"
+          : "Synced · Live";
+    body.innerHTML = `
+      ${noticeHtml}
+      <div class="sync-space-card">
+        <div class="sync-space-head">
+          <h3 class="sync-space-name">${esc(syncMeta.spaceName || "Our Trips")}</h3>
+          <span class="status-pill${!online || syncMeta.dirty ? " is-offline" : ""}">${esc(pillLabel)}</span>
+        </div>
+        <div class="field">
+          <span class="field-label">Invite code (share with your partner)</span>
+          <div class="code-row">
+            <code class="booking-code">${esc(syncMeta.inviteCode || "—")}</code>
+            <button type="button" class="btn btn-secondary btn-sm" data-sync-action="copy-invite" data-code="${esc(syncMeta.inviteCode || "")}">${ICONS.copy}<span>Copy</span></button>
+          </div>
+        </div>
+        <p class="sync-muted">Signed in as ${esc(syncUser.email || "")}. Edits sync live and queue automatically when offline.</p>
+      </div>
+      <div class="sync-actions-row">
+        <button type="button" class="btn btn-primary" data-sync-action="sync-now" ${!online || syncInFlight ? "disabled" : ""}>Sync now</button>
+        <button type="button" class="btn btn-danger-quiet" data-sync-action="sign-out">Sign out</button>
+      </div>
+    `;
+    return;
+  }
+
+  if (syncUser) {
+    body.innerHTML = `
+      ${noticeHtml}
+      <p class="sync-muted" style="margin-top:0;margin-bottom:12px">Signed in as <strong>${esc(syncUser.email || "")}</strong>.</p>
+      <div class="sync-section">
+        <h3 class="sync-section-title">Create a shared space</h3>
+        <form data-sync-create-space-form class="form-stack">
+          <div class="field">
+            <label for="sync-space-name-input">Space name</label>
+            <input id="sync-space-name-input" type="text" maxlength="80" value="Our Trips" required placeholder="e.g., Alex & Maya Trips" />
+          </div>
+          <button type="submit" class="btn btn-primary" ${!online ? "disabled" : ""}>Create space &amp; get invite code</button>
+        </form>
+      </div>
+      <div class="sync-section">
+        <h3 class="sync-section-title">Join your partner's space</h3>
+        <form data-sync-join-space-form class="form-stack">
+          <div class="field">
+            <label for="sync-invite-input">Invite code</label>
+            <input id="sync-invite-input" type="text" maxlength="32" required placeholder="ROAM-XXXXXXXX" autocomplete="off" />
+          </div>
+          <button type="submit" class="btn btn-secondary" ${!online ? "disabled" : ""}>Join shared space</button>
+        </form>
+      </div>
+      <div class="sync-section">
+        <button type="button" class="btn btn-quiet" data-sync-action="sign-out">Sign out</button>
+      </div>
+    `;
+    return;
+  }
+
+  body.innerHTML = `
+    ${noticeHtml}
+    <div class="sync-mode-tabs" role="tablist" aria-label="Account mode">
+      <button type="button" class="sync-mode-btn${syncAuthMode === "signin" ? " is-active" : ""}" data-sync-mode="signin">Sign in</button>
+      <button type="button" class="sync-mode-btn${syncAuthMode === "signup" ? " is-active" : ""}" data-sync-mode="signup">Create account</button>
+    </div>
+    <form data-sync-auth-form class="form-stack">
+      <div class="field">
+        <label for="sync-email-input">Email</label>
+        <input id="sync-email-input" type="email" required autocomplete="email" placeholder="you@example.com" />
+      </div>
+      <div class="field">
+        <label for="sync-password-input">Password</label>
+        <input id="sync-password-input" type="password" required minlength="6" autocomplete="${syncAuthMode === "signin" ? "current-password" : "new-password"}" placeholder="At least 6 characters" />
+      </div>
+      <button type="submit" class="btn btn-primary" ${!online ? "disabled" : ""}>${syncAuthMode === "signin" ? "Sign in" : "Create account"}</button>
+    </form>
+    <p class="sync-muted">Offline-first: Roam always saves to your device first. Connecting Supabase syncs trips, photos, and History between you and your partner.</p>
+  `;
+}
+
+async function openSyncDialog() {
+  syncDialogNotice = null;
+  renderSyncDialog();
+  openDialog("sync-dialog");
+  if (navigator.onLine !== false && !syncUser) {
+    await refreshSyncSession({ quiet: true });
   }
 }
 
@@ -1617,8 +1979,139 @@ async function handleImportJson(file) {
 function bindEvents() {
   // Header buttons
   document.getElementById("trip-switcher-btn").addEventListener("click", openTripSwitcher);
+  document.getElementById("sync-btn").addEventListener("click", openSyncDialog);
   document.getElementById("settings-btn").addEventListener("click", openSettings);
+  document.getElementById("open-sync-from-settings-btn").addEventListener("click", () => {
+    closeDialog("settings-dialog");
+    openSyncDialog();
+  });
   document.getElementById("switcher-new-trip-btn").addEventListener("click", () => openTripForm(null));
+
+  // Couple Sync dialog delegated events
+  const syncBody = document.getElementById("sync-dialog-body");
+  syncBody.addEventListener("click", async (e) => {
+    const modeBtn = e.target.closest("[data-sync-mode]");
+    if (modeBtn) {
+      syncAuthMode = modeBtn.dataset.syncMode;
+      syncDialogNotice = null;
+      renderSyncDialog();
+      return;
+    }
+    const actBtn = e.target.closest("[data-sync-action]");
+    if (!actBtn) return;
+    const act = actBtn.dataset.syncAction;
+    if (act === "copy-invite") {
+      await copyText(actBtn.dataset.code || "", actBtn);
+    } else if (act === "sync-now") {
+      syncDialogNotice = null;
+      await pullFromCloud({ quiet: false });
+      renderSyncDialog();
+    } else if (act === "sign-out") {
+      try {
+        await signOut();
+      } catch {
+        // Proceed with clearing local session pointers even if offline.
+      }
+      if (syncUnsub) {
+        syncUnsub();
+        syncUnsub = null;
+      }
+      syncUser = null;
+      syncMeta = { spaceId: "", spaceName: "", inviteCode: "", lastRevision: 1, dirty: false, uploadedPhotoIds: [] };
+      await saveSyncMeta();
+      syncPhase = "idle";
+      syncDialogNotice = { kind: "ok", text: "Signed out. Your local trips stay saved on this device." };
+      updateSyncIndicators();
+      renderSyncDialog();
+    }
+  });
+
+  syncBody.addEventListener("submit", async (e) => {
+    const authForm = e.target.closest("[data-sync-auth-form]");
+    if (authForm) {
+      e.preventDefault();
+      const email = document.getElementById("sync-email-input").value.trim();
+      const password = document.getElementById("sync-password-input").value;
+      const submitBtn = authForm.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+      syncDialogNotice = null;
+      try {
+        if (syncAuthMode === "signup") {
+          const data = await signUp(email, password);
+          if (data?.session?.user) {
+            syncUser = data.session.user;
+            syncDialogNotice = { kind: "ok", text: "Account created! Create or join a shared space." };
+            await refreshSyncSession({ quiet: true });
+          } else {
+            syncDialogNotice = {
+              kind: "ok",
+              text: "Check your email to confirm your account, then sign in here.",
+            };
+          }
+        } else {
+          const data = await signIn(email, password);
+          syncUser = data?.user || data?.session?.user || null;
+          await refreshSyncSession({ quiet: false });
+        }
+      } catch (err) {
+        syncDialogNotice = { kind: "error", text: err.message || "Authentication failed." };
+      } finally {
+        renderSyncDialog();
+      }
+      return;
+    }
+
+    const createForm = e.target.closest("[data-sync-create-space-form]");
+    if (createForm) {
+      e.preventDefault();
+      const name = document.getElementById("sync-space-name-input").value.trim() || "Our Trips";
+      const submitBtn = createForm.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const space = await createCoupleSpace(name);
+        await connectSpace(space);
+        syncDialogNotice = { kind: "ok", text: "Shared space created! Share the invite code with your partner." };
+      } catch (err) {
+        syncDialogNotice = { kind: "error", text: err.message || "Could not create space." };
+      } finally {
+        renderSyncDialog();
+      }
+      return;
+    }
+
+    const joinForm = e.target.closest("[data-sync-join-space-form]");
+    if (joinForm) {
+      e.preventDefault();
+      const code = document.getElementById("sync-invite-input").value.trim();
+      const submitBtn = joinForm.querySelector('button[type="submit"]');
+      if (submitBtn) submitBtn.disabled = true;
+      try {
+        const space = await joinCoupleSpace(code);
+        await connectSpace(space);
+        syncDialogNotice = { kind: "ok", text: `Joined "${space.name}"! Synced your shared trips.` };
+        renderApp();
+      } catch (err) {
+        syncDialogNotice = { kind: "error", text: err.message || "Invalid invite code." };
+      } finally {
+        renderSyncDialog();
+      }
+    }
+  });
+
+  // Auto-sync when connectivity returns
+  window.addEventListener("online", () => {
+    updateSyncIndicators();
+    if (syncMeta.spaceId && syncUser) {
+      pullFromCloud({ quiet: true }).then(() => startRealtimeSubscription());
+    } else {
+      refreshSyncSession({ quiet: true });
+    }
+  });
+  window.addEventListener("offline", () => {
+    syncPhase = "offline";
+    updateSyncIndicators();
+    if (document.getElementById("sync-dialog")?.open) renderSyncDialog();
+  });
   document.getElementById("switcher-edit-trip-btn").addEventListener("click", () => {
     const active = getActiveTrip();
     if (active) openTripForm(active.id);
@@ -2523,6 +3016,10 @@ async function init() {
       loaded = seed.state;
     }
     state = migrateState(loaded);
+    const savedMeta = await loadMeta(SYNC_META_KEY);
+    if (savedMeta && typeof savedMeta === "object") {
+      syncMeta = { ...syncMeta, ...savedMeta };
+    }
     await hydratePhotosForState(state);
   } catch (err) {
     console.error("IndexedDB unavailable, falling back to in-memory seed:", err);
@@ -2532,7 +3029,13 @@ async function init() {
     showToast("Local storage unavailable; changes won't persist.");
   }
 
+  updateSyncIndicators();
   renderApp();
+
+  // Connect to Supabase non-blockingly after local render so offline startup stays instant.
+  if (navigator.onLine !== false) {
+    refreshSyncSession({ quiet: true });
+  }
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {

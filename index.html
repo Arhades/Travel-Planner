@@ -50,18 +50,33 @@
           <button type="button" class="tab-btn" data-tab="history">History</button>
         </nav>
 
-        <button
-          id="settings-btn"
-          class="icon-btn"
-          type="button"
-          aria-label="Settings, backup, and print"
-          title="Settings"
-        >
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3"/>
-            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/>
-          </svg>
-        </button>
+        <div class="header-right">
+          <button
+            id="sync-btn"
+            class="icon-btn sync-btn"
+            type="button"
+            aria-label="Couple sync"
+            title="Couple Sync"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+            </svg>
+            <span id="sync-dot" class="sync-dot" aria-hidden="true"></span>
+          </button>
+
+          <button
+            id="settings-btn"
+            class="icon-btn"
+            type="button"
+            aria-label="Settings, backup, and print"
+            title="Settings"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/>
+            </svg>
+          </button>
+        </div>
       </div>
     </header>
 
@@ -373,6 +388,13 @@
     <div class="dialog-body settings-list">
       <div class="settings-row">
         <div>
+          <p class="settings-label">Couple Sync (Supabase)</p>
+          <p class="settings-desc" id="settings-sync-desc">Share trips, photos, and history live with your partner.</p>
+        </div>
+        <button type="button" class="btn btn-primary btn-sm" id="open-sync-from-settings-btn">Open</button>
+      </div>
+      <div class="settings-row">
+        <div>
           <p class="settings-label">Offline storage</p>
           <p class="settings-desc" id="offline-status-text">All trips and photos are stored locally in this browser.</p>
         </div>
@@ -496,6 +518,17 @@
         </div>
       </div>
     </form>
+  </dialog>
+
+  <!-- Couple Sync Dialog (Supabase) -->
+  <dialog id="sync-dialog" class="sheet-dialog" aria-labelledby="sync-dialog-title">
+    <div class="dialog-header">
+      <h2 id="sync-dialog-title">Couple Sync</h2>
+      <button type="button" class="icon-btn dialog-close" data-close-dialog="sync-dialog" aria-label="Close">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div id="sync-dialog-body" class="dialog-body"></div>
   </dialog>
 
   <!-- Photo Lightbox -->
