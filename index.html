@@ -47,6 +47,7 @@
           <button type="button" class="tab-btn" data-tab="ideas">Ideas</button>
           <button type="button" class="tab-btn" data-tab="bookings">Bookings</button>
           <button type="button" class="tab-btn" data-tab="packing">Packing</button>
+          <button type="button" class="tab-btn" data-tab="history">History</button>
         </nav>
 
         <button
@@ -90,7 +91,7 @@
           <circle cx="4" cy="12" r="1.2" fill="currentColor" stroke="none"/>
           <circle cx="4" cy="18" r="1.2" fill="currentColor" stroke="none"/>
         </svg>
-        <span>Itinerary</span>
+        <span>Plan</span>
       </button>
       <button type="button" class="mobile-tab-btn" data-tab="ideas">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -111,6 +112,12 @@
           <path d="m8.5 12 2.4 2.4 4.8-5"/>
         </svg>
         <span>Packing</span>
+      </button>
+      <button type="button" class="mobile-tab-btn" data-tab="history">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m12 3.5 2.6 5.27 5.82.85-4.21 4.1.99 5.79L12 16.77l-5.2 2.74.99-5.79-4.21-4.1 5.82-.85L12 3.5Z"/>
+        </svg>
+        <span>History</span>
       </button>
     </nav>
   </div>
@@ -156,9 +163,15 @@
             <input id="trip-end-input" name="endDate" type="date" required />
           </div>
         </div>
-        <div class="field field-compact">
-          <label for="trip-currency-input">Currency symbol (optional)</label>
-          <input id="trip-currency-input" name="currency" type="text" maxlength="4" placeholder="$" />
+        <div class="field-row">
+          <div class="field">
+            <label for="trip-country-input">Country (optional)</label>
+            <input id="trip-country-input" name="country" type="text" maxlength="60" placeholder="e.g., Japan" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="trip-currency-input">Currency symbol</label>
+            <input id="trip-currency-input" name="currency" type="text" maxlength="4" placeholder="$" />
+          </div>
         </div>
         <div class="field">
           <span class="field-label">Cover photo (optional)</span>
@@ -224,6 +237,10 @@
           </div>
         </div>
         <div class="field">
+          <label for="stop-country-input">Country (optional)</label>
+          <input id="stop-country-input" type="text" maxlength="60" placeholder="e.g., Japan" autocomplete="off" />
+        </div>
+        <div class="field">
           <label for="stop-address-input">Address or Google Maps link</label>
           <input id="stop-address-input" type="text" maxlength="300" placeholder="Street address or https://maps.google.com/..." />
         </div>
@@ -274,6 +291,10 @@
         <div class="field">
           <span class="field-label">Category</span>
           <div id="idea-category-picker" class="pill-picker" role="group" aria-label="Idea category"></div>
+        </div>
+        <div class="field">
+          <label for="idea-country-input">Country (optional)</label>
+          <input id="idea-country-input" type="text" maxlength="60" placeholder="e.g., Japan" autocomplete="off" />
         </div>
         <div class="field-row">
           <div class="field">
@@ -389,6 +410,92 @@
         <button type="button" class="btn btn-quiet" id="load-sample-btn">Load Kyoto</button>
       </div>
     </div>
+  </dialog>
+
+  <!-- Random Idea Picker Dialog -->
+  <dialog id="picker-dialog" class="sheet-dialog" aria-labelledby="picker-title">
+    <div class="dialog-header">
+      <h2 id="picker-title">Picked for you</h2>
+      <button type="button" class="icon-btn dialog-close" data-close-dialog="picker-dialog" aria-label="Close">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+      </button>
+    </div>
+    <div id="picker-body" class="dialog-body"></div>
+  </dialog>
+
+  <!-- Mark as Visited / Review Dialog -->
+  <dialog id="review-dialog" class="sheet-dialog" aria-labelledby="review-dialog-title">
+    <form id="review-form" method="dialog">
+      <div class="dialog-header">
+        <h2 id="review-dialog-title">Mark as visited</h2>
+        <button type="button" class="icon-btn dialog-close" data-close-dialog="review-dialog" aria-label="Close">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg>
+        </button>
+      </div>
+      <div class="dialog-body form-stack">
+        <div class="field">
+          <label for="review-name-input">Place name</label>
+          <input id="review-name-input" type="text" required maxlength="100" placeholder="e.g., Kinkaku-ji" autocomplete="off" />
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="review-country-input">Country</label>
+            <input id="review-country-input" type="text" maxlength="60" placeholder="e.g., Japan" autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="review-date-input">Visit date</label>
+            <input id="review-date-input" type="date" required />
+          </div>
+        </div>
+        <div class="field">
+          <span class="field-label">Category</span>
+          <div id="review-category-picker" class="pill-picker" role="group" aria-label="Category"></div>
+        </div>
+        <div class="field">
+          <span class="field-label">Rating (1–5)</span>
+          <div id="review-rating-picker" class="rating-picker" role="group" aria-label="Rating"></div>
+        </div>
+        <div class="field">
+          <span class="field-label">Go again?</span>
+          <div id="review-goagain-picker" class="pill-picker" role="group" aria-label="Would you go again"></div>
+        </div>
+        <div class="field">
+          <span class="field-label">Vibe tags (optional)</span>
+          <div id="review-vibes-picker" class="pill-picker" role="group" aria-label="Vibe tags"></div>
+        </div>
+        <div class="field">
+          <label for="review-comments-input">Comments / review</label>
+          <textarea id="review-comments-input" rows="3" maxlength="1000" placeholder="What you ate or did, vibes, favorite moment…"></textarea>
+        </div>
+        <div class="field">
+          <label for="review-tip-input">Practical tip / next time (optional)</label>
+          <input id="review-tip-input" type="text" maxlength="240" placeholder="e.g., Go before 10am, cash only" autocomplete="off" />
+        </div>
+        <div class="field">
+          <label for="review-address-input">Address or Google Maps link</label>
+          <input id="review-address-input" type="text" maxlength="300" placeholder="Street address or https://maps.google.com/..." />
+        </div>
+        <div class="field">
+          <span class="field-label">Photos</span>
+          <div id="review-photos-draft" class="photo-draft-grid"></div>
+          <div class="photo-input-row">
+            <label class="btn btn-secondary file-btn">
+              <input id="review-photo-file-input" type="file" accept="image/*" multiple hidden />
+              Add photo
+            </label>
+            <input id="review-photo-url-input" type="url" placeholder="Paste image URL" />
+            <button type="button" class="btn btn-secondary" id="review-photo-url-add-btn">Add</button>
+          </div>
+        </div>
+      </div>
+      <div class="dialog-footer dialog-footer-split">
+        <button type="button" class="btn btn-danger-quiet" id="review-delete-btn" hidden>Delete</button>
+        <div class="footer-end">
+          <button type="button" class="btn btn-quiet" data-close-dialog="review-dialog">Cancel</button>
+          <button type="submit" class="btn btn-primary" id="review-save-btn">Save review</button>
+        </div>
+      </div>
+    </form>
   </dialog>
 
   <!-- Photo Lightbox -->

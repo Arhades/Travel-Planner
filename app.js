@@ -1,9 +1,13 @@
 import {
   BOOKING_TYPES,
+  GO_AGAIN_OPTIONS,
   PACKING_CATEGORIES,
   STOP_CATEGORIES,
   TRANSIT_MODES,
+  VIBE_TAGS,
   addBooking,
+  addHistoryItem,
+  addHistoryToTrip,
   addIdea,
   addPackingItem,
   addStop,
@@ -15,25 +19,36 @@ import {
   createSeedState,
   createTrip,
   deleteBooking,
+  deleteHistoryItem,
   deleteIdea,
   deletePackingItem,
   deleteStop,
   deleteTrip,
+  filterHistory,
+  filterIdeas,
   formatDateRange,
   formatDayHeading,
   formatDayPill,
   formatDuration,
   formatMoney,
+  formatShareSpotSnippet,
   formatTimeRange,
   getDayStats,
+  getHistoryCountries,
+  getHistorySummary,
+  getIdeaCountries,
   getMapsHref,
   getPackingCounts,
   getTripCostTotal,
   getTripDayDates,
   loadStarterPacking,
+  markIdeaVisited,
+  markStopVisited,
+  migrateState,
   moveStopToDay,
   moveStopToIdeas,
   normalizeUrl,
+  pickRandomIdea,
   reorderStop,
   setActiveTrip,
   setCommuteFromPrev,
@@ -41,6 +56,7 @@ import {
   togglePackingItem,
   uncheckAllPacking,
   updateBooking,
+  updateHistoryItem,
   updateIdea,
   updateStop,
   updateTrip,
@@ -73,6 +89,12 @@ const ICONS = {
   pin: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s7-6.2 7-12a7 7 0 0 0-14 0c0 5.8 7 12 7 12Z"/><circle cx="12" cy="10" r="2.5"/></svg>`,
   copy: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
   check: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>`,
+  shuffle: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 4 3 3-3 3M18 14l3 3-3 3"/><path d="M3 7h4c3 0 4 10 8 10h6M3 17h4c1.2 0 2.1-.9 2.9-2.2M14.1 9.2C14.9 7.9 15.8 7 17 7h4"/></svg>`,
+  share: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7"/><path d="M16 6l-4-4-4 4M12 2v13"/></svg>`,
+  star: `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="m12 3.2 2.65 5.37 5.93.86-4.29 4.18 1.01 5.9L12 16.72l-5.3 2.79 1.01-5.9-4.29-4.18 5.93-.86L12 3.2Z"/></svg>`,
+  checkCircle: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8.5 12 2.4 2.4 4.8-5"/></svg>`,
+  search: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+  external: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9"/><path d="M18 13v5a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h5"/></svg>`,
 };
 
 // --- Runtime UI State ---
@@ -87,6 +109,10 @@ let pendingPhotos = new Map(); // tempPhotoId -> dataUrl for unsaved drafts
 let stopDialogCtx = null; // { mode: 'add'|'edit', dayDate, stopId, category, photos }
 let ideaDialogCtx = null; // { mode: 'add'|'edit', ideaId, category }
 let bookingDialogCtx = null; // { mode: 'add'|'edit', bookingId, type }
+let reviewDialogCtx = null; // { mode: 'add'|'edit', source, tripId, dayDate, stopId, ideaId, historyId, category, rating, goAgain, vibeTags, photos }
+let pickerCtx = { ideaId: null };
+let ideaFilters = { country: "All", category: "All" };
+let historyFilters = { country: "All", category: "All", ratingFilter: "All", query: "" };
 let lightboxCtx = { photos: [], index: 0 };
 let dragCtx = null; // { dayDate, stopId }
 let dayObserver = null;
@@ -125,6 +151,17 @@ function catPillClass(category) {
   if (key === "flight") return "pill-flight";
   if (key === "ticket") return "pill-ticket";
   return "pill-transit";
+}
+
+function verdictPillClass(verdict) {
+  if (verdict === "Definitely") return "pill-verdict-definitely";
+  if (verdict === "Maybe") return "pill-verdict-maybe";
+  return "pill-verdict-once";
+}
+
+function getHistoryEntryById(id) {
+  if (!id || !Array.isArray(state.history)) return null;
+  return state.history.find((h) => h.id === id) || null;
 }
 
 function showToast(message) {
@@ -415,14 +452,29 @@ function renderItinerary(trip, panel) {
                         : ""
                     }
                     ${
-                      days.length > 1
-                        ? `<div class="stop-card-footer">
-                            <select class="stop-move-select" data-move-day-select data-from-day="${esc(dayDate)}" data-stop-id="${esc(stop.id)}" aria-label="Move stop to another day">
-                              ${daySelectOptions}
-                            </select>
-                            <button type="button" class="btn btn-quiet btn-sm" data-action="edit-stop" data-day="${esc(dayDate)}" data-stop-id="${esc(stop.id)}">Details</button>
-                          </div>`
-                        : ""
+                      (() => {
+                        const hist = stop.historyId ? getHistoryEntryById(stop.historyId) : null;
+                        const visitedLabel = hist
+                          ? `${ICONS.star}<span>${hist.rating}/5</span>`
+                          : `${ICONS.checkCircle}<span>Visited</span>`;
+                        return `<div class="stop-card-footer">
+                            <div class="footer-start">
+                              ${
+                                days.length > 1
+                                  ? `<select class="stop-move-select" data-move-day-select data-from-day="${esc(dayDate)}" data-stop-id="${esc(stop.id)}" aria-label="Move stop to another day">
+                                      ${daySelectOptions}
+                                    </select>`
+                                  : ""
+                              }
+                            </div>
+                            <div class="footer-end">
+                              <button type="button" class="btn ${hist ? "btn-secondary" : "btn-quiet"} btn-sm idea-visited-btn" data-action="mark-stop-visited" data-day="${esc(dayDate)}" data-stop-id="${esc(stop.id)}">
+                                ${visitedLabel}
+                              </button>
+                              <button type="button" class="btn btn-quiet btn-sm" data-action="edit-stop" data-day="${esc(dayDate)}" data-stop-id="${esc(stop.id)}">Details</button>
+                            </div>
+                          </div>`;
+                      })()
                     }
                   </article>
                 </div>
@@ -462,13 +514,45 @@ function renderItinerary(trip, panel) {
 
 function renderIdeas(trip, panel) {
   const days = getTripDayDates(trip.startDate, trip.endDate);
-  const ideas = trip.ideas || [];
+  const allIdeas = trip.ideas || [];
+  const countries = getIdeaCountries(trip);
+  if (ideaFilters.country !== "All" && !countries.some((c) => c.toLowerCase() === ideaFilters.country.toLowerCase())) {
+    ideaFilters.country = "All";
+  }
+  const filtered = filterIdeas(trip, ideaFilters);
+  const unvisitedCount = filtered.filter((i) => !i.visited).length;
 
-  const listHtml = ideas.length
+  const countryBarHtml = countries.length
+    ? `<div class="filter-bar" role="group" aria-label="Filter ideas by country">
+        ${["All", ...countries]
+          .map(
+            (c) =>
+              `<button type="button" class="filter-pill${ideaFilters.country.toLowerCase() === c.toLowerCase() ? " is-active" : ""}" data-idea-country-filter="${esc(c)}">${esc(c)}</button>`
+          )
+          .join("")}
+      </div>`
+    : "";
+
+  const categoryBarHtml = allIdeas.length
+    ? `<div class="filter-row-compact">
+        <select class="filter-select" data-idea-category-filter aria-label="Filter ideas by category">
+          <option value="All"${ideaFilters.category === "All" ? " selected" : ""}>All categories</option>
+          ${STOP_CATEGORIES.map((c) => `<option value="${esc(c)}"${ideaFilters.category === c ? " selected" : ""}>${esc(c)}</option>`).join("")}
+        </select>
+        ${
+          ideaFilters.country !== "All" || ideaFilters.category !== "All"
+            ? `<button type="button" class="btn btn-quiet btn-sm" data-action="reset-idea-filters">Reset</button>`
+            : ""
+        }
+      </div>`
+    : "";
+
+  const listHtml = filtered.length
     ? `<div class="card-list">
-        ${ideas
+        ${filtered
           .map((idea) => {
             const mapsHref = idea.address ? getMapsHref(idea.address) : "";
+            const hist = idea.historyId ? getHistoryEntryById(idea.historyId) : null;
             const dayOptions = days
               .map((d, i) => {
                 const p = formatDayPill(d, i);
@@ -479,14 +563,12 @@ function renderIdeas(trip, panel) {
               <article class="item-card" data-idea-id="${esc(idea.id)}">
                 <div class="item-card-head">
                   <div>
-                    ${
-                      idea.category || (idea.cost !== null && idea.cost > 0)
-                        ? `<div class="stop-meta-row">
-                            ${idea.category ? `<span class="pill ${catPillClass(idea.category)}">${esc(idea.category)}</span>` : ""}
-                            ${idea.cost !== null && idea.cost > 0 ? `<span class="stop-cost">${esc(formatMoney(idea.cost, trip.currency))}</span>` : ""}
-                          </div>`
-                        : ""
-                    }
+                    <div class="stop-meta-row">
+                      ${idea.country ? `<span class="pill pill-country">${esc(idea.country)}</span>` : ""}
+                      ${idea.category ? `<span class="pill ${catPillClass(idea.category)}">${esc(idea.category)}</span>` : ""}
+                      ${idea.visited ? `<span class="pill pill-visited">${hist ? `Visited · ${hist.rating}/5` : "Visited"}</span>` : ""}
+                      ${idea.cost !== null && idea.cost > 0 ? `<span class="stop-cost">${esc(formatMoney(idea.cost, trip.currency))}</span>` : ""}
+                    </div>
                     <h3 class="item-card-title">${esc(idea.name)}</h3>
                     ${idea.notes ? `<p class="stop-notes">${esc(idea.notes)}</p>` : ""}
                     ${
@@ -496,40 +578,60 @@ function renderIdeas(trip, panel) {
                     }
                   </div>
                   <div class="stop-actions">
+                    <button type="button" class="icon-btn" data-action="share-idea" data-idea-id="${esc(idea.id)}" aria-label="Copy share snippet">${ICONS.share}</button>
                     <button type="button" class="icon-btn" data-action="edit-idea" data-idea-id="${esc(idea.id)}" aria-label="Edit idea">${ICONS.edit}</button>
                     <button type="button" class="icon-btn" data-action="delete-idea" data-idea-id="${esc(idea.id)}" aria-label="Delete idea">${ICONS.trash}</button>
                   </div>
                 </div>
-                ${
-                  days.length
-                    ? `<div class="assign-row">
-                        <select data-assign-day-select="${esc(idea.id)}" aria-label="Choose day">${dayOptions}</select>
-                        <button type="button" class="btn btn-primary btn-sm" data-action="assign-idea" data-idea-id="${esc(idea.id)}">Assign to day</button>
-                      </div>`
-                    : ""
-                }
+                <div class="assign-row">
+                  ${
+                    days.length
+                      ? `<select data-assign-day-select="${esc(idea.id)}" aria-label="Choose day">${dayOptions}</select>
+                         <button type="button" class="btn btn-primary btn-sm" data-action="assign-idea" data-idea-id="${esc(idea.id)}">Assign to day</button>`
+                      : ""
+                  }
+                  <button type="button" class="btn ${idea.visited ? "btn-secondary" : "btn-quiet"} btn-sm idea-visited-btn" data-action="mark-idea-visited" data-idea-id="${esc(idea.id)}">
+                    ${idea.visited ? `${ICONS.star}<span>Review</span>` : `${ICONS.checkCircle}<span>Visited</span>`}
+                  </button>
+                </div>
               </article>
             `;
           })
           .join("")}
       </div>`
-    : `<div class="empty-state">
-        <h3>Save spots for later</h3>
-        <p>Drop cafés, viewpoints, and shops here before assigning them to a specific day.</p>
-      </div>`;
+    : allIdeas.length
+      ? `<div class="empty-state">
+          <h3>No matching ideas</h3>
+          <p>Try clearing your country or category filter.</p>
+          <div class="empty-actions">
+            <button type="button" class="btn btn-secondary" data-action="reset-idea-filters">Show all ideas</button>
+          </div>
+        </div>`
+      : `<div class="empty-state">
+          <h3>Save spots for later</h3>
+          <p>Drop cafés, viewpoints, and shops here before assigning them to a specific day.</p>
+        </div>`;
 
   panel.innerHTML = `
     <div class="section-header">
       <div>
         <h2 class="section-title">Ideas</h2>
-        <p class="section-subtitle">${ideas.length} unscheduled ${ideas.length === 1 ? "place" : "places"}</p>
+        <p class="section-subtitle">${filtered.length} shown · ${unvisitedCount} unvisited</p>
       </div>
-      <button type="button" class="btn btn-secondary btn-sm" data-action="open-add-idea">
-        ${ICONS.plus}<span>Add details</span>
-      </button>
+      <div class="header-actions">
+        <button type="button" class="btn btn-primary btn-sm" data-action="pick-random-idea" ${unvisitedCount === 0 ? "disabled" : ""}>
+          ${ICONS.shuffle}<span>Pick a Spot</span>
+        </button>
+        <button type="button" class="btn btn-secondary btn-sm" data-action="open-add-idea">
+          ${ICONS.plus}<span>Add details</span>
+        </button>
+      </div>
     </div>
+    ${countryBarHtml}
+    ${categoryBarHtml}
     <form class="quick-add-bar" data-quick-idea-form>
       <input type="text" name="name" maxlength="100" required placeholder="Quick-add a place to visit…" aria-label="Place name" autocomplete="off" />
+      <input type="text" name="country" class="quick-add-country" maxlength="60" value="${esc(trip.country || "")}" placeholder="Country" aria-label="Country" autocomplete="off" />
       <select name="category" aria-label="Category">
         <option value="">Category</option>
         ${STOP_CATEGORIES.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("")}
@@ -671,12 +773,188 @@ function renderPacking(trip, panel) {
   `;
 }
 
+function renderHistoryFeedHtml(activeTrip) {
+  const allHistory = state.history || [];
+  const filtered = filterHistory(state, historyFilters);
+  const days = activeTrip ? getTripDayDates(activeTrip.startDate, activeTrip.endDate) : [];
+  const targetOptions = activeTrip
+    ? [
+        `<option value="ideas">Ideas (${esc(activeTrip.title)})</option>`,
+        ...days.map((d, i) => {
+          const p = formatDayPill(d, i);
+          return `<option value="${esc(d)}">${esc(p.title)} · ${esc(p.sub)}</option>`;
+        }),
+      ].join("")
+    : "";
+
+  if (!filtered.length) {
+    return allHistory.length
+      ? `<div class="empty-state">
+          <h3>No matching places</h3>
+          <p>Try a different search term or clear your filters.</p>
+          <div class="empty-actions">
+            <button type="button" class="btn btn-secondary" data-action="reset-history-filters">Reset filters</button>
+          </div>
+        </div>`
+      : `<div class="empty-state">
+          <h3>Build your travel journal</h3>
+          <p>Mark any stop or idea as Visited—or log a past favorite here with ratings, vibes, and tips.</p>
+          <div class="empty-actions">
+            <button type="button" class="btn btn-primary" data-action="open-add-history">Add visited place</button>
+          </div>
+        </div>`;
+  }
+
+  return `<div class="card-list">
+    ${filtered
+      .map((item) => {
+        const mapsHref = item.address
+          ? getMapsHref(item.address)
+          : getMapsHref([item.name, item.country].filter(Boolean).join(", "));
+        const resolvedPhotos = (item.photos || [])
+          .map((p) => ({ id: p.id, src: resolvePhotoSrc(p) }))
+          .filter((p) => p.src);
+        return `
+          <article class="item-card" data-history-id="${esc(item.id)}">
+            <div class="item-card-head">
+              <div class="stop-main">
+                <div class="stop-meta-row">
+                  <span class="pill pill-rating">${ICONS.star}<span>${item.rating}/5</span></span>
+                  ${item.goAgain ? `<span class="pill ${verdictPillClass(item.goAgain)}">${esc(item.goAgain)}</span>` : ""}
+                  ${item.country ? `<span class="pill pill-country">${esc(item.country)}</span>` : ""}
+                  ${item.category ? `<span class="pill ${catPillClass(item.category)}">${esc(item.category)}</span>` : ""}
+                </div>
+                <h3 class="item-card-title">${esc(item.name)}</h3>
+                <span class="visit-date-label">${esc(item.visitDate)}${item.sourceTripTitle ? ` · ${esc(item.sourceTripTitle)}` : ""}</span>
+              </div>
+              <div class="stop-actions">
+                <button type="button" class="icon-btn" data-action="share-history" data-history-id="${esc(item.id)}" aria-label="Copy share snippet">${ICONS.share}</button>
+                <button type="button" class="icon-btn" data-action="edit-history" data-history-id="${esc(item.id)}" aria-label="Edit review">${ICONS.edit}</button>
+                <button type="button" class="icon-btn" data-action="delete-history" data-history-id="${esc(item.id)}" aria-label="Delete review">${ICONS.trash}</button>
+              </div>
+            </div>
+            ${
+              (item.vibeTags || []).length
+                ? `<div class="vibe-row">${item.vibeTags.map((tag) => `<span class="vibe-tag">${esc(tag)}</span>`).join("")}</div>`
+                : ""
+            }
+            ${item.comments ? `<p class="stop-notes">${esc(item.comments)}</p>` : ""}
+            ${item.tip ? `<p class="tip-note"><strong>Tip:</strong> ${esc(item.tip)}</p>` : ""}
+            ${
+              mapsHref
+                ? `<a class="stop-address-link" href="${esc(mapsHref)}" target="_blank" rel="noopener noreferrer">${ICONS.pin}<span>${esc(item.address || "Open in Google Maps")}</span></a>`
+                : ""
+            }
+            ${
+              resolvedPhotos.length
+                ? `<div class="stop-thumbs">
+                    ${resolvedPhotos
+                      .map(
+                        (ph, phIdx) => `
+                          <button type="button" class="thumb-btn" data-action="open-history-lightbox" data-history-id="${esc(item.id)}" data-photo-index="${phIdx}" aria-label="View photo ${phIdx + 1} of ${esc(item.name)}">
+                            <img src="${esc(ph.src)}" alt="${esc(item.name)}" loading="lazy" />
+                          </button>
+                        `
+                      )
+                      .join("")}
+                  </div>`
+                : ""
+            }
+            ${
+              activeTrip
+                ? `<div class="assign-row">
+                    <select data-history-trip-target="${esc(item.id)}" aria-label="Add to active trip">${targetOptions}</select>
+                    <button type="button" class="btn btn-secondary btn-sm" data-action="add-history-to-trip" data-history-id="${esc(item.id)}">Add to trip</button>
+                  </div>`
+                : ""
+            }
+          </article>
+        `;
+      })
+      .join("")}
+  </div>`;
+}
+
+function renderHistory(activeTrip, panel) {
+  const summary = getHistorySummary(state);
+  const countries = getHistoryCountries(state);
+  if (historyFilters.country !== "All" && !countries.some((c) => c.toLowerCase() === historyFilters.country.toLowerCase())) {
+    historyFilters.country = "All";
+  }
+
+  const countryBarHtml = countries.length
+    ? `<div class="filter-bar" role="group" aria-label="Filter history by country">
+        ${["All", ...countries]
+          .map(
+            (c) =>
+              `<button type="button" class="filter-pill${historyFilters.country.toLowerCase() === c.toLowerCase() ? " is-active" : ""}" data-history-country-filter="${esc(c)}">${esc(c)}</button>`
+          )
+          .join("")}
+      </div>`
+    : "";
+
+  const ratingChips = [
+    { id: "All", label: "All ratings" },
+    { id: "definitely", label: "Definitely again" },
+    { id: "4plus", label: "4+ stars" },
+    { id: "5", label: "5 stars" },
+  ];
+
+  panel.innerHTML = `
+    <div class="section-header">
+      <div>
+        <h2 class="section-title">History</h2>
+        <p class="section-subtitle">Visited places across all trips</p>
+      </div>
+      <button type="button" class="btn btn-primary btn-sm" data-action="open-add-history">
+        ${ICONS.plus}<span>Add place</span>
+      </button>
+    </div>
+    <div class="history-summary" aria-label="Travel history summary">
+      <div class="summary-cell">
+        <span class="summary-value">${summary.totalVisited}</span>
+        <span class="summary-label">Visited</span>
+      </div>
+      <div class="summary-cell">
+        <span class="summary-value">${summary.countriesCount}</span>
+        <span class="summary-label">${summary.countriesCount === 1 ? "Country" : "Countries"}</span>
+      </div>
+      <div class="summary-cell">
+        <span class="summary-value">${summary.definitelyCount}</span>
+        <span class="summary-label">Definitely again</span>
+      </div>
+    </div>
+    <div class="search-field">
+      ${ICONS.search}
+      <input type="text" id="history-search-input" value="${esc(historyFilters.query)}" placeholder="Search places, comments, vibes, tips…" aria-label="Search history" autocomplete="off" />
+    </div>
+    ${countryBarHtml}
+    <div class="filter-row-compact">
+      <select class="filter-select" data-history-category-filter aria-label="Filter history by category">
+        <option value="All"${historyFilters.category === "All" ? " selected" : ""}>All categories</option>
+        ${STOP_CATEGORIES.map((c) => `<option value="${esc(c)}"${historyFilters.category === c ? " selected" : ""}>${esc(c)}</option>`).join("")}
+      </select>
+      ${ratingChips
+        .map(
+          (rc) =>
+            `<button type="button" class="filter-pill${historyFilters.ratingFilter === rc.id ? " is-active" : ""}" data-history-rating-filter="${rc.id}">${esc(rc.label)}</button>`
+        )
+        .join("")}
+    </div>
+    <div id="history-feed">${renderHistoryFeedHtml(activeTrip)}</div>
+  `;
+}
+
 function renderApp() {
   renderHeader();
   renderTabButtons();
   const trip = getActiveTrip();
   renderDayJumpBar(trip);
   const panel = document.getElementById("tab-panel");
+  if (activeTab === "history") {
+    renderHistory(trip, panel);
+    return;
+  }
   if (!trip) {
     renderNoTripEmptyState(panel);
     return;
@@ -776,6 +1054,7 @@ function openTripForm(tripId = null) {
   const titleInput = document.getElementById("trip-title-input");
   const startInput = document.getElementById("trip-start-input");
   const endInput = document.getElementById("trip-end-input");
+  const countryInput = document.getElementById("trip-country-input");
   const currencyInput = document.getElementById("trip-currency-input");
   const coverUrlInput = document.getElementById("trip-cover-url-input");
   const deleteBtn = document.getElementById("trip-delete-btn");
@@ -788,6 +1067,7 @@ function openTripForm(tripId = null) {
     titleInput.value = existing.title;
     startInput.value = existing.startDate;
     endInput.value = existing.endDate;
+    countryInput.value = existing.country || "";
     currencyInput.value = existing.currency || "$";
     coverUrlInput.value = existing.cover && existing.cover.kind === "url" ? existing.cover.src : "";
     tripCoverDraft = existing.cover ? { ...existing.cover } : null;
@@ -799,6 +1079,7 @@ function openTripForm(tripId = null) {
     titleInput.value = "";
     startInput.value = today;
     endInput.value = today;
+    countryInput.value = "";
     currencyInput.value = "$";
     coverUrlInput.value = "";
     tripCoverDraft = null;
@@ -854,6 +1135,7 @@ function openStopDialog(dayDate, stopId = null) {
   document.getElementById("stop-cost-input").value = existing && existing.cost !== null ? String(existing.cost) : "";
   document.getElementById("stop-start-input").value = existing ? existing.startTime || "" : "";
   document.getElementById("stop-end-input").value = existing ? existing.endTime || "" : "";
+  document.getElementById("stop-country-input").value = existing ? existing.country || trip.country || "" : trip.country || "";
   document.getElementById("stop-address-input").value = existing ? existing.address || "" : "";
   document.getElementById("stop-notes-input").value = existing ? existing.notes || "" : "";
   document.getElementById("stop-photo-url-input").value = "";
@@ -877,6 +1159,7 @@ function openIdeaDialog(ideaId = null) {
   document.getElementById("idea-dialog-title").textContent = existing ? "Edit idea" : "Add idea";
   document.getElementById("idea-save-btn").textContent = existing ? "Save idea" : "Add idea";
   document.getElementById("idea-name-input").value = existing ? existing.name : "";
+  document.getElementById("idea-country-input").value = existing ? existing.country || trip.country || "" : trip.country || "";
   document.getElementById("idea-address-input").value = existing ? existing.address || "" : "";
   document.getElementById("idea-cost-input").value = existing && existing.cost !== null ? String(existing.cost) : "";
   document.getElementById("idea-notes-input").value = existing ? existing.notes || "" : "";
@@ -929,6 +1212,185 @@ function renderLightbox() {
     : photos[clamped].caption || "";
 }
 
+function openPickerDialog(idea) {
+  const trip = getActiveTrip();
+  if (!trip || !idea) return;
+  pickerCtx = { ideaId: idea.id };
+  const days = getTripDayDates(trip.startDate, trip.endDate);
+  const mapsHref = idea.address
+    ? getMapsHref(idea.address)
+    : getMapsHref([idea.name, idea.country].filter(Boolean).join(", "));
+  const dayOptions = days
+    .map((d, i) => {
+      const p = formatDayPill(d, i);
+      return `<option value="${esc(d)}">${esc(p.title)} · ${esc(p.sub)}</option>`;
+    })
+    .join("");
+
+  document.getElementById("picker-body").innerHTML = `
+    <div class="picker-card">
+      <div class="stop-meta-row">
+        ${idea.country ? `<span class="pill pill-country">${esc(idea.country)}</span>` : ""}
+        ${idea.category ? `<span class="pill ${catPillClass(idea.category)}">${esc(idea.category)}</span>` : ""}
+      </div>
+      <h3 class="picker-title">${esc(idea.name)}</h3>
+      ${idea.notes ? `<p class="stop-notes">${esc(idea.notes)}</p>` : ""}
+      <div class="picker-actions">
+        ${
+          days.length
+            ? `<div class="picker-assign-row">
+                <select id="picker-day-select" aria-label="Choose day">${dayOptions}</select>
+                <button type="button" class="btn btn-primary" id="picker-assign-btn">Assign to day</button>
+              </div>`
+            : ""
+        }
+        <div class="picker-btn-grid">
+          <button type="button" class="btn btn-secondary" id="picker-reroll-btn">${ICONS.shuffle}<span>Re-roll</span></button>
+          <button type="button" class="btn btn-secondary" id="picker-visited-btn">${ICONS.checkCircle}<span>Mark visited</span></button>
+          <button type="button" class="btn btn-secondary" id="picker-share-btn">${ICONS.share}<span>Share</span></button>
+          <a class="btn btn-secondary" href="${esc(mapsHref)}" target="_blank" rel="noopener noreferrer">${ICONS.external}<span>Open Maps</span></a>
+        </div>
+      </div>
+    </div>
+  `;
+  openDialog("picker-dialog");
+}
+
+function renderReviewRatingPicker() {
+  const el = document.getElementById("review-rating-picker");
+  if (!el || !reviewDialogCtx) return;
+  el.innerHTML = [1, 2, 3, 4, 5]
+    .map(
+      (n) =>
+        `<button type="button" class="rating-btn${reviewDialogCtx.rating === n ? " is-selected" : ""}" data-review-rating="${n}" aria-pressed="${reviewDialogCtx.rating === n}">${ICONS.star}<span>${n}</span></button>`
+    )
+    .join("");
+}
+
+function renderReviewVibesPicker() {
+  const el = document.getElementById("review-vibes-picker");
+  if (!el || !reviewDialogCtx) return;
+  const selected = new Set(reviewDialogCtx.vibeTags);
+  el.innerHTML = VIBE_TAGS.map(
+    (tag) =>
+      `<button type="button" class="choice-pill${selected.has(tag) ? " is-selected" : ""}" data-review-vibe="${esc(tag)}" aria-pressed="${selected.has(tag)}">${esc(tag)}</button>`
+  ).join("");
+}
+
+function renderReviewPhotoDrafts() {
+  const grid = document.getElementById("review-photos-draft");
+  if (!grid || !reviewDialogCtx) return;
+  grid.innerHTML = reviewDialogCtx.photos
+    .map((p, idx) => {
+      const src = resolvePhotoSrc(p);
+      if (!src) return "";
+      return `
+        <div class="photo-draft-item">
+          <img src="${esc(src)}" alt="Review photo ${idx + 1}" />
+          <button type="button" class="photo-draft-remove" data-remove-review-photo="${idx}" aria-label="Remove photo">&times;</button>
+        </div>
+      `;
+    })
+    .join("");
+}
+
+function openReviewDialog(opts) {
+  pendingPhotos.clear();
+  const trip = opts.tripId ? state.trips.find((t) => t.id === opts.tripId) : getActiveTrip();
+  let existing = opts.historyId ? getHistoryEntryById(opts.historyId) : null;
+  let prefill = {
+    name: "",
+    country: trip?.country || "",
+    category: "",
+    address: "",
+    visitDate: opts.dayDate || toIsoDate(new Date()),
+    rating: 5,
+    goAgain: "Definitely",
+    vibeTags: [],
+    comments: "",
+    tip: "",
+    photos: [],
+  };
+
+  if (opts.source === "stop" && trip) {
+    const stop = (trip.stopsByDay[opts.dayDate] || []).find((s) => s.id === opts.stopId);
+    if (stop) {
+      if (!existing && stop.historyId) existing = getHistoryEntryById(stop.historyId);
+      prefill = {
+        ...prefill,
+        name: stop.name,
+        country: stop.country || trip.country || "",
+        category: stop.category || "",
+        address: stop.address || "",
+        visitDate: opts.dayDate || toIsoDate(new Date()),
+        photos: (stop.photos || []).map((p) => ({ ...p })),
+      };
+    }
+  } else if (opts.source === "idea" && trip) {
+    const idea = (trip.ideas || []).find((i) => i.id === opts.ideaId);
+    if (idea) {
+      if (!existing && idea.historyId) existing = getHistoryEntryById(idea.historyId);
+      prefill = {
+        ...prefill,
+        name: idea.name,
+        country: idea.country || trip.country || "",
+        category: idea.category || "",
+        address: idea.address || "",
+        photos: (idea.photos || []).map((p) => ({ ...p })),
+      };
+    }
+  }
+
+  if (existing) {
+    prefill = {
+      name: existing.name,
+      country: existing.country || "",
+      category: existing.category || "",
+      address: existing.address || "",
+      visitDate: existing.visitDate || toIsoDate(new Date()),
+      rating: existing.rating || 5,
+      goAgain: existing.goAgain || "Definitely",
+      vibeTags: Array.isArray(existing.vibeTags) ? existing.vibeTags.slice() : [],
+      comments: existing.comments || "",
+      tip: existing.tip || "",
+      photos: (existing.photos || []).map((p) => ({ ...p })),
+    };
+  }
+
+  reviewDialogCtx = {
+    mode: existing ? "edit" : "add",
+    source: opts.source || "history",
+    tripId: opts.tripId || trip?.id || "",
+    dayDate: opts.dayDate || "",
+    stopId: opts.stopId || "",
+    ideaId: opts.ideaId || "",
+    historyId: existing ? existing.id : "",
+    category: prefill.category,
+    rating: prefill.rating,
+    goAgain: prefill.goAgain,
+    vibeTags: prefill.vibeTags,
+    photos: prefill.photos,
+  };
+
+  document.getElementById("review-dialog-title").textContent = existing ? "Edit review" : "Mark as visited";
+  document.getElementById("review-save-btn").textContent = existing ? "Save review" : "Save to history";
+  document.getElementById("review-name-input").value = prefill.name;
+  document.getElementById("review-country-input").value = prefill.country;
+  document.getElementById("review-date-input").value = prefill.visitDate;
+  document.getElementById("review-comments-input").value = prefill.comments;
+  document.getElementById("review-tip-input").value = prefill.tip;
+  document.getElementById("review-address-input").value = prefill.address;
+  document.getElementById("review-photo-url-input").value = "";
+  document.getElementById("review-delete-btn").hidden = !existing;
+
+  renderChoicePicker("review-category-picker", STOP_CATEGORIES, reviewDialogCtx.category, "review-cat");
+  renderReviewRatingPicker();
+  renderChoicePicker("review-goagain-picker", GO_AGAIN_OPTIONS, reviewDialogCtx.goAgain, "review-goagain");
+  renderReviewVibesPicker();
+  renderReviewPhotoDrafts();
+  openDialog("review-dialog");
+}
+
 function openLightbox(dayDate, stopId, startIndex = 0) {
   const trip = getActiveTrip();
   if (!trip) return;
@@ -936,6 +1398,18 @@ function openLightbox(dayDate, stopId, startIndex = 0) {
   if (!stop) return;
   const photos = (stop.photos || [])
     .map((p) => ({ src: resolvePhotoSrc(p), caption: stop.name }))
+    .filter((p) => p.src);
+  if (!photos.length) return;
+  lightboxCtx = { photos, index: startIndex };
+  renderLightbox();
+  openDialog("lightbox-dialog");
+}
+
+function openHistoryLightbox(historyId, startIndex = 0) {
+  const item = getHistoryEntryById(historyId);
+  if (!item) return;
+  const photos = (item.photos || [])
+    .map((p) => ({ src: resolvePhotoSrc(p), caption: item.name }))
     .filter((p) => p.src);
   if (!photos.length) return;
   lightboxCtx = { photos, index: startIndex };
@@ -1248,6 +1722,7 @@ function bindEvents() {
     const title = document.getElementById("trip-title-input").value.trim();
     const startDate = document.getElementById("trip-start-input").value;
     const endDate = document.getElementById("trip-end-input").value;
+    const country = document.getElementById("trip-country-input").value.trim();
     const currency = document.getElementById("trip-currency-input").value.trim() || "$";
     if (!title) return;
     if (endDate < startDate) {
@@ -1264,6 +1739,7 @@ function bindEvents() {
     if (editingTripId) {
       const { state: nextState, rescuedCount } = updateTrip(state, editingTripId, {
         title,
+        country,
         startDate,
         endDate,
         currency,
@@ -1282,6 +1758,7 @@ function bindEvents() {
     } else {
       const { state: nextState, trip } = createTrip(state, {
         title,
+        country,
         startDate,
         endDate,
         currency,
@@ -1365,6 +1842,7 @@ function bindEvents() {
     const costRaw = document.getElementById("stop-cost-input").value;
     const startTime = document.getElementById("stop-start-input").value;
     const endTime = document.getElementById("stop-end-input").value;
+    const country = document.getElementById("stop-country-input").value.trim();
     const address = document.getElementById("stop-address-input").value.trim();
     const notes = document.getElementById("stop-notes-input").value.trim();
 
@@ -1382,6 +1860,7 @@ function bindEvents() {
 
     const payload = {
       name,
+      country,
       category: stopDialogCtx.category,
       startTime,
       endTime,
@@ -1446,6 +1925,7 @@ function bindEvents() {
     const costRaw = document.getElementById("idea-cost-input").value;
     const payload = {
       name,
+      country: document.getElementById("idea-country-input").value.trim(),
       category: ideaDialogCtx.category,
       address: document.getElementById("idea-address-input").value.trim(),
       cost: costRaw === "" ? null : Number(costRaw),
@@ -1554,10 +2034,187 @@ function bindEvents() {
     }
   });
 
+  // Picker dialog delegated actions
+  document.getElementById("picker-body").addEventListener("click", async (e) => {
+    const trip = getActiveTrip();
+    if (!trip || !pickerCtx.ideaId) return;
+    const idea = (trip.ideas || []).find((i) => i.id === pickerCtx.ideaId);
+
+    if (e.target.closest("#picker-reroll-btn")) {
+      const next = pickRandomIdea(trip, { ...ideaFilters, excludeId: pickerCtx.ideaId });
+      if (!next) return showToast("No other unvisited spots match this filter.");
+      openPickerDialog(next);
+    } else if (e.target.closest("#picker-assign-btn") && idea) {
+      const sel = document.getElementById("picker-day-select");
+      const targetDay = sel ? sel.value : getTripDayDates(trip.startDate, trip.endDate)[0];
+      if (!targetDay) return;
+      const dayIdx = getTripDayDates(trip.startDate, trip.endDate).indexOf(targetDay);
+      await persist(assignIdeaToDay(state, trip.id, idea.id, targetDay));
+      closeDialog("picker-dialog");
+      renderApp();
+      showToast(`Assigned to Day ${dayIdx + 1}.`);
+    } else if (e.target.closest("#picker-visited-btn") && idea) {
+      closeDialog("picker-dialog");
+      openReviewDialog({ source: "idea", tripId: trip.id, ideaId: idea.id });
+    } else if (e.target.closest("#picker-share-btn") && idea) {
+      await copyText(formatShareSpotSnippet(idea), e.target.closest("#picker-share-btn"));
+    }
+  });
+
+  // Review dialog events
+  document.getElementById("review-category-picker").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-review-cat]");
+    if (!btn || !reviewDialogCtx) return;
+    const val = btn.dataset.reviewCat;
+    reviewDialogCtx.category = reviewDialogCtx.category === val ? "" : val;
+    renderChoicePicker("review-category-picker", STOP_CATEGORIES, reviewDialogCtx.category, "review-cat");
+  });
+
+  document.getElementById("review-rating-picker").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-review-rating]");
+    if (!btn || !reviewDialogCtx) return;
+    reviewDialogCtx.rating = Number(btn.dataset.reviewRating);
+    renderReviewRatingPicker();
+  });
+
+  document.getElementById("review-goagain-picker").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-review-goagain]");
+    if (!btn || !reviewDialogCtx) return;
+    reviewDialogCtx.goAgain = btn.dataset.reviewGoagain;
+    renderChoicePicker("review-goagain-picker", GO_AGAIN_OPTIONS, reviewDialogCtx.goAgain, "review-goagain");
+  });
+
+  document.getElementById("review-vibes-picker").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-review-vibe]");
+    if (!btn || !reviewDialogCtx) return;
+    const tag = btn.dataset.reviewVibe;
+    const idx = reviewDialogCtx.vibeTags.indexOf(tag);
+    if (idx >= 0) reviewDialogCtx.vibeTags.splice(idx, 1);
+    else reviewDialogCtx.vibeTags.push(tag);
+    renderReviewVibesPicker();
+  });
+
+  document.getElementById("review-photo-file-input").addEventListener("change", async (e) => {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (!files.length || !reviewDialogCtx) return;
+    let added = 0;
+    for (const file of files) {
+      try {
+        const dataUrl = await compressImageFile(file, 1280, 0.78);
+        const id = createId("ph");
+        pendingPhotos.set(id, dataUrl);
+        reviewDialogCtx.photos.push({ id, kind: "local", src: id });
+        added += 1;
+      } catch (err) {
+        showToast(err.message || "Could not add photo.");
+      }
+    }
+    if (added) renderReviewPhotoDrafts();
+  });
+
+  document.getElementById("review-photo-url-add-btn").addEventListener("click", () => {
+    const input = document.getElementById("review-photo-url-input");
+    const url = normalizeUrl(input.value);
+    if (!url || !reviewDialogCtx) {
+      showToast("Paste a valid http(s) image URL.");
+      return;
+    }
+    reviewDialogCtx.photos.push({ id: createId("ph"), kind: "url", src: url });
+    input.value = "";
+    renderReviewPhotoDrafts();
+  });
+
+  document.getElementById("review-photos-draft").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-remove-review-photo]");
+    if (!btn || !reviewDialogCtx) return;
+    reviewDialogCtx.photos.splice(Number(btn.dataset.removeReviewPhoto), 1);
+    renderReviewPhotoDrafts();
+  });
+
+  document.getElementById("review-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!reviewDialogCtx) return;
+    const name = document.getElementById("review-name-input").value.trim();
+    if (!name) return;
+
+    const newPhotos = {};
+    for (const p of reviewDialogCtx.photos) {
+      if (p.kind === "local" && pendingPhotos.has(p.src)) {
+        newPhotos[p.src] = pendingPhotos.get(p.src);
+      }
+    }
+    if (Object.keys(newPhotos).length) {
+      await putPhotos(newPhotos);
+      for (const [id, dataUrl] of Object.entries(newPhotos)) photoCache.set(id, dataUrl);
+    }
+
+    const reviewInput = {
+      name,
+      country: document.getElementById("review-country-input").value.trim(),
+      visitDate: document.getElementById("review-date-input").value || toIsoDate(new Date()),
+      category: reviewDialogCtx.category,
+      rating: reviewDialogCtx.rating,
+      goAgain: reviewDialogCtx.goAgain,
+      vibeTags: reviewDialogCtx.vibeTags,
+      comments: document.getElementById("review-comments-input").value.trim(),
+      tip: document.getElementById("review-tip-input").value.trim(),
+      address: document.getElementById("review-address-input").value.trim(),
+      photos: reviewDialogCtx.photos,
+    };
+
+    if (reviewDialogCtx.source === "stop" && reviewDialogCtx.tripId && reviewDialogCtx.stopId) {
+      await persist(markStopVisited(state, reviewDialogCtx.tripId, reviewDialogCtx.dayDate, reviewDialogCtx.stopId, reviewInput).state);
+      showToast("Marked stop as visited.");
+    } else if (reviewDialogCtx.source === "idea" && reviewDialogCtx.tripId && reviewDialogCtx.ideaId) {
+      await persist(markIdeaVisited(state, reviewDialogCtx.tripId, reviewDialogCtx.ideaId, reviewInput).state);
+      showToast("Marked idea as visited.");
+    } else if (reviewDialogCtx.mode === "edit" && reviewDialogCtx.historyId) {
+      await persist(updateHistoryItem(state, reviewDialogCtx.historyId, reviewInput));
+      showToast("Review updated.");
+    } else {
+      await persist(addHistoryItem(state, reviewInput).state);
+      showToast("Saved to History.");
+    }
+    await prunePhotos(collectReferencedPhotoIds(state));
+    pendingPhotos.clear();
+    closeDialog("review-dialog");
+    renderApp();
+  });
+
+  document.getElementById("review-delete-btn").addEventListener("click", async () => {
+    if (!reviewDialogCtx || !reviewDialogCtx.historyId) return;
+    await persist(deleteHistoryItem(state, reviewDialogCtx.historyId));
+    await prunePhotos(collectReferencedPhotoIds(state));
+    closeDialog("review-dialog");
+    renderApp();
+    showToast("Review removed.");
+  });
+
   // Delegated clicks inside main tab panel
   const panel = document.getElementById("tab-panel");
   panel.addEventListener("click", async (e) => {
     const trip = getActiveTrip();
+
+    // Country & rating filter pills
+    const ideaCountryBtn = e.target.closest("[data-idea-country-filter]");
+    if (ideaCountryBtn) {
+      ideaFilters.country = ideaCountryBtn.dataset.ideaCountryFilter;
+      renderApp();
+      return;
+    }
+    const histCountryBtn = e.target.closest("[data-history-country-filter]");
+    if (histCountryBtn) {
+      historyFilters.country = histCountryBtn.dataset.historyCountryFilter;
+      renderApp();
+      return;
+    }
+    const histRatingBtn = e.target.closest("[data-history-rating-filter]");
+    if (histRatingBtn) {
+      historyFilters.ratingFilter = histRatingBtn.dataset.historyRatingFilter;
+      renderApp();
+      return;
+    }
 
     // Commute mode pill selection inside inline editor
     const modeBtn = e.target.closest("[data-commute-mode]");
@@ -1578,12 +2235,53 @@ function bindEvents() {
 
     if (action === "open-new-trip") return openTripForm(null);
     if (action === "load-sample") return loadKyotoSample();
+
+    // History actions work even when there is no active trip
+    if (action === "open-add-history") {
+      return openReviewDialog({ source: "history" });
+    } else if (action === "edit-history") {
+      return openReviewDialog({ source: "history", historyId: actionEl.dataset.historyId });
+    } else if (action === "delete-history") {
+      await persist(deleteHistoryItem(state, actionEl.dataset.historyId));
+      await prunePhotos(collectReferencedPhotoIds(state));
+      renderApp();
+      return showToast("Review deleted.");
+    } else if (action === "share-history") {
+      const item = getHistoryEntryById(actionEl.dataset.historyId);
+      if (item) await copyText(formatShareSpotSnippet(item), actionEl);
+      return;
+    } else if (action === "open-history-lightbox") {
+      return openHistoryLightbox(actionEl.dataset.historyId, Number(actionEl.dataset.photoIndex || 0));
+    } else if (action === "reset-history-filters") {
+      historyFilters = { country: "All", category: "All", ratingFilter: "All", query: "" };
+      return renderApp();
+    } else if (action === "add-history-to-trip" && trip) {
+      const histId = actionEl.dataset.historyId;
+      const sel = panel.querySelector(`[data-history-trip-target="${CSS.escape(histId)}"]`);
+      const target = sel ? sel.value : "ideas";
+      await persist(addHistoryToTrip(state, histId, trip.id, target));
+      if (target === "ideas") {
+        showToast(`Added to ${trip.title} Ideas.`);
+      } else {
+        const dayIdx = getTripDayDates(trip.startDate, trip.endDate).indexOf(target);
+        showToast(`Added to Day ${dayIdx + 1}.`);
+      }
+      return;
+    }
+
     if (!trip) return;
 
     if (action === "add-stop") {
       openStopDialog(actionEl.dataset.day, null);
     } else if (action === "edit-stop") {
       openStopDialog(actionEl.dataset.day, actionEl.dataset.stopId);
+    } else if (action === "mark-stop-visited") {
+      openReviewDialog({
+        source: "stop",
+        tripId: trip.id,
+        dayDate: actionEl.dataset.day,
+        stopId: actionEl.dataset.stopId,
+      });
     } else if (action === "move-stop-up" || action === "move-stop-down") {
       const day = actionEl.dataset.day;
       const stopId = actionEl.dataset.stopId;
@@ -1615,6 +2313,21 @@ function bindEvents() {
       await persist(deleteIdea(state, trip.id, actionEl.dataset.ideaId));
       renderApp();
       showToast("Idea deleted.");
+    } else if (action === "share-idea") {
+      const idea = (trip.ideas || []).find((i) => i.id === actionEl.dataset.ideaId);
+      if (idea) await copyText(formatShareSpotSnippet(idea), actionEl);
+    } else if (action === "mark-idea-visited") {
+      openReviewDialog({ source: "idea", tripId: trip.id, ideaId: actionEl.dataset.ideaId });
+    } else if (action === "reset-idea-filters") {
+      ideaFilters = { country: "All", category: "All" };
+      renderApp();
+    } else if (action === "pick-random-idea") {
+      const picked = pickRandomIdea(trip, ideaFilters);
+      if (!picked) {
+        showToast("No unvisited ideas match this filter.");
+      } else {
+        openPickerDialog(picked);
+      }
     } else if (action === "assign-idea") {
       const ideaId = actionEl.dataset.ideaId;
       const sel = panel.querySelector(`[data-assign-day-select="${CSS.escape(ideaId)}"]`);
@@ -1672,9 +2385,10 @@ function bindEvents() {
     if (ideaForm) {
       e.preventDefault();
       const name = ideaForm.name.value.trim();
+      const country = ideaForm.country ? ideaForm.country.value.trim() : trip.country || "";
       const category = ideaForm.category.value;
       if (!name) return;
-      await persist(addIdea(state, trip.id, { name, category }).state);
+      await persist(addIdea(state, trip.id, { name, country, category }).state);
       renderApp();
       showToast("Idea added.");
       return;
@@ -1693,8 +2407,28 @@ function bindEvents() {
     }
   });
 
-  // Delegated changes (move-stop-to-day select, packing checkbox)
+  // Live search input inside History (updates feed only to preserve focus & caret)
+  panel.addEventListener("input", (e) => {
+    if (e.target.id === "history-search-input") {
+      historyFilters.query = e.target.value;
+      const feed = document.getElementById("history-feed");
+      if (feed) feed.innerHTML = renderHistoryFeedHtml(getActiveTrip());
+    }
+  });
+
+  // Delegated changes (filters, move-stop-to-day select, packing checkbox)
   panel.addEventListener("change", async (e) => {
+    if (e.target.matches("[data-idea-category-filter]")) {
+      ideaFilters.category = e.target.value;
+      renderApp();
+      return;
+    }
+    if (e.target.matches("[data-history-category-filter]")) {
+      historyFilters.category = e.target.value;
+      renderApp();
+      return;
+    }
+
     const trip = getActiveTrip();
     if (!trip) return;
 
@@ -1788,7 +2522,7 @@ async function init() {
       await saveState(seed.state);
       loaded = seed.state;
     }
-    state = loaded;
+    state = migrateState(loaded);
     await hydratePhotosForState(state);
   } catch (err) {
     console.error("IndexedDB unavailable, falling back to in-memory seed:", err);

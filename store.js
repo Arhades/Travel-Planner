@@ -29,6 +29,10 @@ export const PACKING_CATEGORIES = [
   "Other",
 ];
 
+export const GO_AGAIN_OPTIONS = ["Definitely", "Maybe", "Once is enough"];
+
+export const VIBE_TAGS = ["Cozy", "Scenic", "Must-Try", "Hidden Gem", "Lively", "Crowded"];
+
 export const STARTER_PACKING = [
   { text: "Passport", category: "Essentials" },
   { text: "Travel insurance & ID", category: "Essentials" },
@@ -218,6 +222,129 @@ function sanitizeCommute(c) {
   return { mode, minutes: Math.min(minutes, 1440), note };
 }
 
+function sanitizeCountry(raw) {
+  return typeof raw === "string" ? raw.trim().slice(0, 60) : "";
+}
+
+function sanitizeRating(raw) {
+  const n = Math.round(Number(raw));
+  if (!Number.isFinite(n)) return 5;
+  return Math.max(1, Math.min(5, n));
+}
+
+function sanitizeGoAgain(raw) {
+  return GO_AGAIN_OPTIONS.includes(raw) ? raw : "";
+}
+
+function sanitizeVibeTags(raw) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const tag of raw) {
+    if (typeof tag !== "string") continue;
+    const clean = tag.trim().slice(0, 28);
+    const key = clean.toLowerCase();
+    if (!clean || seen.has(key)) continue;
+    seen.add(key);
+    out.push(clean);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+function sanitizeHistoryItem(h) {
+  if (!h || typeof h !== "object" || typeof h.name !== "string" || !h.name.trim()) return null;
+  return {
+    id: typeof h.id === "string" && h.id ? h.id : createId("hist"),
+    name: h.name.trim().slice(0, 100),
+    country: sanitizeCountry(h.country),
+    category: STOP_CATEGORIES.includes(h.category) ? h.category : "",
+    address: typeof h.address === "string" ? h.address.trim().slice(0, 300) : "",
+    visitDate: parseLocalDate(h.visitDate) ? h.visitDate.trim() : toIsoDate(new Date()),
+    rating: sanitizeRating(h.rating),
+    goAgain: sanitizeGoAgain(h.goAgain),
+    vibeTags: sanitizeVibeTags(h.vibeTags),
+    comments: typeof h.comments === "string" ? h.comments.trim().slice(0, 1000) : "",
+    tip: typeof h.tip === "string" ? h.tip.trim().slice(0, 240) : "",
+    photos: Array.isArray(h.photos) ? h.photos.map(sanitizePhoto).filter(Boolean) : [],
+    sourceTripId: typeof h.sourceTripId === "string" ? h.sourceTripId : "",
+    sourceTripTitle: typeof h.sourceTripTitle === "string" ? h.sourceTripTitle.trim().slice(0, 80) : "",
+    createdAt: typeof h.createdAt === "string" && h.createdAt ? h.createdAt : new Date().toISOString(),
+  };
+}
+
+function uniqueSortedCountries(values) {
+  const seen = new Map();
+  for (const raw of values) {
+    const clean = sanitizeCountry(raw);
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) seen.set(key, clean);
+  }
+  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+}
+
+export function migrateState(rawState) {
+  if (!rawState || typeof rawState !== "object") return createEmptyState();
+  const trips = Array.isArray(rawState.trips)
+    ? rawState.trips.map((t) => {
+        if (!t || typeof t !== "object") return t;
+        const tripCountry = sanitizeCountry(t.country);
+        const stopsByDay = {};
+        if (t.stopsByDay && typeof t.stopsByDay === "object") {
+          for (const [dayKey, stops] of Object.entries(t.stopsByDay)) {
+            stopsByDay[dayKey] = Array.isArray(stops)
+              ? stops.map((s) =>
+                  s && typeof s === "object"
+                    ? {
+                        ...s,
+                        country: sanitizeCountry(s.country !== undefined ? s.country : tripCountry),
+                        historyId: typeof s.historyId === "string" ? s.historyId : "",
+                      }
+                    : s
+                )
+              : [];
+          }
+        }
+        const ideas = Array.isArray(t.ideas)
+          ? t.ideas.map((i) =>
+              i && typeof i === "object"
+                ? {
+                    ...i,
+                    country: sanitizeCountry(i.country !== undefined ? i.country : tripCountry),
+                    visited: Boolean(i.visited),
+                    historyId: typeof i.historyId === "string" ? i.historyId : "",
+                  }
+                : i
+            )
+          : [];
+        return {
+          ...t,
+          country: tripCountry,
+          stopsByDay,
+          ideas,
+          bookings: Array.isArray(t.bookings) ? t.bookings : [],
+          packing: Array.isArray(t.packing) ? t.packing : [],
+        };
+      })
+    : [];
+  const history = Array.isArray(rawState.history)
+    ? rawState.history.map(sanitizeHistoryItem).filter(Boolean)
+    : [];
+  const activeTripId = trips.some((t) => t && t.id === rawState.activeTripId)
+    ? rawState.activeTripId
+    : trips.length
+      ? trips[0].id
+      : null;
+  return {
+    ...rawState,
+    version: SCHEMA_VERSION,
+    activeTripId,
+    trips,
+    history,
+  };
+}
+
 function updateTripById(state, tripId, updater) {
   const idx = state.trips.findIndex((t) => t.id === tripId);
   if (idx === -1) return state;
@@ -234,7 +361,7 @@ function getActiveOrById(state, tripId) {
 // --- Trip CRUD ---
 
 export function createEmptyState() {
-  return { version: SCHEMA_VERSION, activeTripId: null, trips: [] };
+  return { version: SCHEMA_VERSION, activeTripId: null, trips: [], history: [] };
 }
 
 export function setActiveTrip(state, tripId) {
@@ -251,6 +378,7 @@ export function createTrip(state, input) {
   const trip = {
     id: createId("trip"),
     title: title.slice(0, 80),
+    country: sanitizeCountry(input.country),
     startDate,
     endDate,
     currency: typeof input.currency === "string" && input.currency.trim() ? input.currency.trim().slice(0, 4) : "$",
@@ -294,11 +422,14 @@ export function updateTrip(state, tripId, patch) {
           rescuedIdeas.push({
             id: s.id,
             name: s.name,
+            country: sanitizeCountry(s.country || trip.country),
             category: s.category || "",
             address: s.address || "",
             notes: s.notes || "",
             cost: sanitizeCost(s.cost),
             photos: Array.isArray(s.photos) ? s.photos : [],
+            visited: Boolean(s.historyId),
+            historyId: typeof s.historyId === "string" ? s.historyId : "",
           });
         }
       }
@@ -308,6 +439,7 @@ export function updateTrip(state, tripId, patch) {
     return {
       ...trip,
       title,
+      country: patch.country !== undefined ? sanitizeCountry(patch.country) : sanitizeCountry(trip.country),
       startDate,
       endDate,
       currency:
@@ -340,9 +472,11 @@ function normalizeDayStops(stops) {
 export function addStop(state, tripId, dayDate, input) {
   const name = (input.name || "").trim();
   if (!name) throw new Error("Place name is required.");
+  const targetTrip = getActiveOrById(state, tripId);
   const stop = {
     id: createId("stop"),
     name: name.slice(0, 100),
+    country: sanitizeCountry(input.country !== undefined ? input.country : targetTrip?.country || ""),
     category: STOP_CATEGORIES.includes(input.category) ? input.category : "",
     address: typeof input.address === "string" ? input.address.trim().slice(0, 300) : "",
     startTime: sanitizeTime(input.startTime),
@@ -351,6 +485,7 @@ export function addStop(state, tripId, dayDate, input) {
     cost: sanitizeCost(input.cost),
     photos: Array.isArray(input.photos) ? input.photos.map(sanitizePhoto).filter(Boolean) : [],
     commuteFromPrev: sanitizeCommute(input.commuteFromPrev),
+    historyId: typeof input.historyId === "string" ? input.historyId : "",
   };
   const nextState = updateTripById(state, tripId, (trip) => {
     const existing = trip.stopsByDay[dayDate] || [];
@@ -376,6 +511,7 @@ export function updateStop(state, tripId, dayDate, stopId, patch) {
     const updated = {
       ...prev,
       name: nextName,
+      country: patch.country !== undefined ? sanitizeCountry(patch.country) : sanitizeCountry(prev.country),
       category:
         patch.category !== undefined
           ? STOP_CATEGORIES.includes(patch.category)
@@ -391,6 +527,7 @@ export function updateStop(state, tripId, dayDate, stopId, patch) {
         patch.photos !== undefined
           ? (Array.isArray(patch.photos) ? patch.photos.map(sanitizePhoto).filter(Boolean) : [])
           : prev.photos,
+      historyId: patch.historyId !== undefined ? String(patch.historyId || "") : prev.historyId || "",
     };
     const nextStops = existing.slice();
     nextStops[idx] = updated;
@@ -457,11 +594,14 @@ export function moveStopToIdeas(state, tripId, fromDate, stopId) {
     const idea = {
       id: createId("idea"),
       name: stop.name,
+      country: sanitizeCountry(stop.country || trip.country),
       category: stop.category || "",
       address: stop.address || "",
       notes: stop.notes || "",
       cost: sanitizeCost(stop.cost),
       photos: Array.isArray(stop.photos) ? stop.photos : [],
+      visited: Boolean(stop.historyId),
+      historyId: typeof stop.historyId === "string" ? stop.historyId : "",
     };
     const nextFrom = normalizeDayStops(fromStops.filter((s) => s.id !== stopId));
     return {
@@ -522,14 +662,18 @@ export function getTripCostTotal(trip) {
 export function addIdea(state, tripId, input) {
   const name = (input.name || "").trim();
   if (!name) throw new Error("Idea name is required.");
+  const targetTrip = getActiveOrById(state, tripId);
   const idea = {
     id: createId("idea"),
     name: name.slice(0, 100),
+    country: sanitizeCountry(input.country !== undefined ? input.country : targetTrip?.country || ""),
     category: STOP_CATEGORIES.includes(input.category) ? input.category : "",
     address: typeof input.address === "string" ? input.address.trim().slice(0, 300) : "",
     notes: typeof input.notes === "string" ? input.notes.trim().slice(0, 600) : "",
     cost: sanitizeCost(input.cost),
     photos: Array.isArray(input.photos) ? input.photos.map(sanitizePhoto).filter(Boolean) : [],
+    visited: Boolean(input.visited),
+    historyId: typeof input.historyId === "string" ? input.historyId : "",
   };
   const nextState = updateTripById(state, tripId, (trip) => ({
     ...trip,
@@ -549,6 +693,7 @@ export function updateIdea(state, tripId, ideaId, patch) {
     nextIdeas[idx] = {
       ...prev,
       name: nextName,
+      country: patch.country !== undefined ? sanitizeCountry(patch.country) : sanitizeCountry(prev.country),
       category:
         patch.category !== undefined
           ? STOP_CATEGORIES.includes(patch.category)
@@ -562,6 +707,8 @@ export function updateIdea(state, tripId, ideaId, patch) {
         patch.photos !== undefined
           ? (Array.isArray(patch.photos) ? patch.photos.map(sanitizePhoto).filter(Boolean) : [])
           : prev.photos,
+      visited: patch.visited !== undefined ? Boolean(patch.visited) : Boolean(prev.visited),
+      historyId: patch.historyId !== undefined ? String(patch.historyId || "") : prev.historyId || "",
     };
     return { ...trip, ideas: nextIdeas };
   });
@@ -582,6 +729,7 @@ export function assignIdeaToDay(state, tripId, ideaId, dayDate) {
   const stop = {
     id: createId("stop"),
     name: idea.name,
+    country: sanitizeCountry(idea.country || trip.country),
     category: idea.category || "",
     address: idea.address || "",
     startTime: "",
@@ -590,6 +738,7 @@ export function assignIdeaToDay(state, tripId, ideaId, dayDate) {
     cost: sanitizeCost(idea.cost),
     photos: Array.isArray(idea.photos) ? idea.photos : [],
     commuteFromPrev: null,
+    historyId: typeof idea.historyId === "string" ? idea.historyId : "",
   };
   return updateTripById(state, tripId, (t) => ({
     ...t,
@@ -599,6 +748,262 @@ export function assignIdeaToDay(state, tripId, ideaId, dayDate) {
       [dayDate]: normalizeDayStops([...(t.stopsByDay[dayDate] || []), stop]),
     },
   }));
+}
+
+export function getIdeaCountries(trip) {
+  if (!trip || !Array.isArray(trip.ideas)) return [];
+  return uniqueSortedCountries(trip.ideas.map((i) => i.country));
+}
+
+export function filterIdeas(trip, { country = "All", category = "All" } = {}) {
+  if (!trip || !Array.isArray(trip.ideas)) return [];
+  const wantCountry = country && country !== "All" ? country.toLowerCase() : "";
+  const wantCategory = category && category !== "All" ? category : "";
+  return trip.ideas.filter((idea) => {
+    if (wantCountry && sanitizeCountry(idea.country).toLowerCase() !== wantCountry) return false;
+    if (wantCategory && (idea.category || "") !== wantCategory) return false;
+    return true;
+  });
+}
+
+export function pickRandomIdea(
+  trip,
+  { country = "All", category = "All", excludeId = "", rng = Math.random } = {}
+) {
+  const unvisited = filterIdeas(trip, { country, category }).filter((i) => !i.visited);
+  if (!unvisited.length) return null;
+  const pool =
+    unvisited.length > 1 && excludeId ? unvisited.filter((i) => i.id !== excludeId) : unvisited;
+  const idx = Math.floor(rng() * pool.length);
+  return pool[Math.max(0, Math.min(pool.length - 1, idx))];
+}
+
+// --- History & Reviews ---
+
+export function addHistoryItem(state, input) {
+  const item = sanitizeHistoryItem({
+    ...input,
+    id: createId("hist"),
+    createdAt: new Date().toISOString(),
+  });
+  if (!item) throw new Error("Place name is required.");
+  const history = Array.isArray(state.history) ? state.history : [];
+  return {
+    state: { ...state, history: [item, ...history] },
+    item,
+  };
+}
+
+export function updateHistoryItem(state, historyId, patch) {
+  const history = Array.isArray(state.history) ? state.history : [];
+  const idx = history.findIndex((h) => h.id === historyId);
+  if (idx === -1) return state;
+  const prev = history[idx];
+  const merged = sanitizeHistoryItem({
+    ...prev,
+    ...patch,
+    id: prev.id,
+    createdAt: prev.createdAt,
+  });
+  if (!merged) return state;
+  const next = history.slice();
+  next[idx] = merged;
+  return { ...state, history: next };
+}
+
+export function deleteHistoryItem(state, historyId) {
+  const history = Array.isArray(state.history) ? state.history : [];
+  const nextHistory = history.filter((h) => h.id !== historyId);
+  const nextTrips = state.trips.map((trip) => {
+    const nextStopsByDay = {};
+    for (const [dayKey, stops] of Object.entries(trip.stopsByDay || {})) {
+      nextStopsByDay[dayKey] = (stops || []).map((s) =>
+        s.historyId === historyId ? { ...s, historyId: "" } : s
+      );
+    }
+    const nextIdeas = (trip.ideas || []).map((i) =>
+      i.historyId === historyId ? { ...i, visited: false, historyId: "" } : i
+    );
+    return { ...trip, stopsByDay: nextStopsByDay, ideas: nextIdeas };
+  });
+  return { ...state, history: nextHistory, trips: nextTrips };
+}
+
+export function markStopVisited(state, tripId, dayDate, stopId, reviewInput = {}) {
+  const trip = getActiveOrById(state, tripId);
+  if (!trip) return { state, item: null };
+  const stop = (trip.stopsByDay[dayDate] || []).find((s) => s.id === stopId);
+  if (!stop) return { state, item: null };
+
+  const history = Array.isArray(state.history) ? state.history : [];
+  const existing = stop.historyId ? history.find((h) => h.id === stop.historyId) : null;
+  const carried = {
+    name: reviewInput.name !== undefined ? reviewInput.name : stop.name,
+    country:
+      reviewInput.country !== undefined ? reviewInput.country : stop.country || trip.country || "",
+    category: reviewInput.category !== undefined ? reviewInput.category : stop.category || "",
+    address: reviewInput.address !== undefined ? reviewInput.address : stop.address || "",
+    visitDate: reviewInput.visitDate || dayDate || toIsoDate(new Date()),
+    photos:
+      reviewInput.photos !== undefined
+        ? reviewInput.photos
+        : Array.isArray(stop.photos)
+          ? stop.photos
+          : [],
+    sourceTripId: trip.id,
+    sourceTripTitle: trip.title,
+  };
+
+  if (existing) {
+    const nextState = updateHistoryItem(state, existing.id, { ...existing, ...reviewInput, ...carried });
+    const updatedItem = nextState.history.find((h) => h.id === existing.id) || existing;
+    return { state: nextState, item: updatedItem };
+  }
+
+  const created = addHistoryItem(state, { ...reviewInput, ...carried });
+  const nextState = updateStop(created.state, trip.id, dayDate, stop.id, {
+    historyId: created.item.id,
+    country: created.item.country,
+  });
+  return { state: nextState, item: created.item };
+}
+
+export function markIdeaVisited(state, tripId, ideaId, reviewInput = {}) {
+  const trip = getActiveOrById(state, tripId);
+  if (!trip) return { state, item: null };
+  const idea = (trip.ideas || []).find((i) => i.id === ideaId);
+  if (!idea) return { state, item: null };
+
+  const history = Array.isArray(state.history) ? state.history : [];
+  const existing = idea.historyId ? history.find((h) => h.id === idea.historyId) : null;
+  const carried = {
+    name: reviewInput.name !== undefined ? reviewInput.name : idea.name,
+    country:
+      reviewInput.country !== undefined ? reviewInput.country : idea.country || trip.country || "",
+    category: reviewInput.category !== undefined ? reviewInput.category : idea.category || "",
+    address: reviewInput.address !== undefined ? reviewInput.address : idea.address || "",
+    visitDate: reviewInput.visitDate || toIsoDate(new Date()),
+    photos:
+      reviewInput.photos !== undefined
+        ? reviewInput.photos
+        : Array.isArray(idea.photos)
+          ? idea.photos
+          : [],
+    sourceTripId: trip.id,
+    sourceTripTitle: trip.title,
+  };
+
+  if (existing) {
+    let nextState = updateHistoryItem(state, existing.id, { ...existing, ...reviewInput, ...carried });
+    nextState = updateIdea(nextState, trip.id, idea.id, {
+      visited: true,
+      historyId: existing.id,
+      country: carried.country,
+    });
+    const updatedItem = nextState.history.find((h) => h.id === existing.id) || existing;
+    return { state: nextState, item: updatedItem };
+  }
+
+  const created = addHistoryItem(state, { ...reviewInput, ...carried });
+  const nextState = updateIdea(created.state, trip.id, idea.id, {
+    visited: true,
+    historyId: created.item.id,
+    country: created.item.country,
+  });
+  return { state: nextState, item: created.item };
+}
+
+export function getHistoryCountries(state) {
+  return uniqueSortedCountries((state?.history || []).map((h) => h.country));
+}
+
+export function filterHistory(
+  state,
+  { country = "All", category = "All", ratingFilter = "All", query = "" } = {}
+) {
+  const history = Array.isArray(state?.history) ? state.history : [];
+  const wantCountry = country && country !== "All" ? country.toLowerCase() : "";
+  const wantCategory = category && category !== "All" ? category : "";
+  const q = typeof query === "string" ? query.trim().toLowerCase() : "";
+
+  return history
+    .filter((item) => {
+      if (wantCountry && sanitizeCountry(item.country).toLowerCase() !== wantCountry) return false;
+      if (wantCategory && (item.category || "") !== wantCategory) return false;
+      if (ratingFilter === "definitely" && item.goAgain !== "Definitely") return false;
+      if (ratingFilter === "4plus" && Number(item.rating) < 4) return false;
+      if (ratingFilter === "5" && Number(item.rating) !== 5) return false;
+      if (q) {
+        const haystack = [
+          item.name,
+          item.country,
+          item.category,
+          item.comments,
+          item.tip,
+          item.address,
+          ...(item.vibeTags || []),
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!haystack.includes(q)) return false;
+      }
+      return true;
+    })
+    .slice()
+    .sort((a, b) => {
+      const dateCmp = String(b.visitDate || "").localeCompare(String(a.visitDate || ""));
+      if (dateCmp !== 0) return dateCmp;
+      return String(b.createdAt || "").localeCompare(String(a.createdAt || ""));
+    });
+}
+
+export function getHistorySummary(state) {
+  const history = Array.isArray(state?.history) ? state.history : [];
+  return {
+    totalVisited: history.length,
+    countriesCount: getHistoryCountries(state).length,
+    definitelyCount: history.filter((h) => h.goAgain === "Definitely").length,
+  };
+}
+
+export function addHistoryToTrip(state, historyId, tripId, target = "ideas") {
+  const item = (state?.history || []).find((h) => h.id === historyId);
+  if (!item) return state;
+  const notes = [item.tip ? `Tip: ${item.tip}` : "", item.comments || ""].filter(Boolean).join("\n");
+  const payload = {
+    name: item.name,
+    country: item.country,
+    category: item.category,
+    address: item.address,
+    notes,
+    photos: Array.isArray(item.photos) ? item.photos.map((p) => ({ ...p })) : [],
+    historyId: item.id,
+  };
+  if (target === "ideas") {
+    return addIdea(state, tripId, { ...payload, visited: true }).state;
+  }
+  return addStop(state, tripId, target, payload).state;
+}
+
+export function formatShareSpotSnippet(spot) {
+  if (!spot || typeof spot !== "object") return "";
+  const titlePart = spot.country ? `${spot.name} (${spot.country})` : spot.name;
+  const isHistory = spot.rating !== undefined;
+  const metaParts = [titlePart];
+  if (isHistory) {
+    metaParts.push(`★ ${sanitizeRating(spot.rating)}/5`);
+    if (spot.goAgain) metaParts.push(`Go again: ${spot.goAgain}`);
+  } else if (spot.category) {
+    metaParts.push(spot.category);
+  }
+  const lines = [metaParts.join(" · ")];
+  const body = isHistory ? spot.comments : spot.notes;
+  if (body && String(body).trim()) lines.push(String(body).trim());
+  if (isHistory && spot.tip && String(spot.tip).trim()) lines.push(`Tip: ${String(spot.tip).trim()}`);
+  const mapsQuery = (spot.address && spot.address.trim()) || [spot.name, spot.country].filter(Boolean).join(", ");
+  const href = getMapsHref(mapsQuery);
+  if (href) lines.push(href);
+  return lines.join("\n");
 }
 
 // --- Bookings CRUD ---
@@ -726,19 +1131,28 @@ export function getPackingCounts(trip) {
 
 export function collectReferencedPhotoIds(state) {
   const ids = new Set();
-  if (!state || !Array.isArray(state.trips)) return ids;
-  for (const trip of state.trips) {
-    if (trip.cover && trip.cover.kind === "local" && trip.cover.src) ids.add(trip.cover.src);
-    for (const stops of Object.values(trip.stopsByDay || {})) {
-      if (!Array.isArray(stops)) continue;
-      for (const s of stops) {
-        for (const p of s.photos || []) {
+  if (!state) return ids;
+  if (Array.isArray(state.trips)) {
+    for (const trip of state.trips) {
+      if (trip.cover && trip.cover.kind === "local" && trip.cover.src) ids.add(trip.cover.src);
+      for (const stops of Object.values(trip.stopsByDay || {})) {
+        if (!Array.isArray(stops)) continue;
+        for (const s of stops) {
+          for (const p of s.photos || []) {
+            if (p.kind === "local" && p.src) ids.add(p.src);
+          }
+        }
+      }
+      for (const idea of trip.ideas || []) {
+        for (const p of idea.photos || []) {
           if (p.kind === "local" && p.src) ids.add(p.src);
         }
       }
     }
-    for (const idea of trip.ideas || []) {
-      for (const p of idea.photos || []) {
+  }
+  if (Array.isArray(state.history)) {
+    for (const item of state.history) {
+      for (const p of item.photos || []) {
         if (p.kind === "local" && p.src) ids.add(p.src);
       }
     }
@@ -792,6 +1206,7 @@ export function validateAndNormalizeImport(rawJson) {
     const startDate = parseLocalDate(t.startDate) ? t.startDate.trim() : toIsoDate(new Date());
     const endDate = parseLocalDate(t.endDate) && t.endDate.trim() >= startDate ? t.endDate.trim() : startDate;
 
+    const tripCountry = sanitizeCountry(t.country);
     const stopsByDay = {};
     if (t.stopsByDay && typeof t.stopsByDay === "object") {
       for (const [dayKey, rawStops] of Object.entries(t.stopsByDay)) {
@@ -801,6 +1216,7 @@ export function validateAndNormalizeImport(rawJson) {
           .map((s) => ({
             id: typeof s.id === "string" && s.id ? s.id : createId("stop"),
             name: s.name.trim().slice(0, 100),
+            country: sanitizeCountry(s.country !== undefined ? s.country : tripCountry),
             category: STOP_CATEGORIES.includes(s.category) ? s.category : "",
             address: typeof s.address === "string" ? s.address.trim().slice(0, 300) : "",
             startTime: sanitizeTime(s.startTime),
@@ -809,6 +1225,7 @@ export function validateAndNormalizeImport(rawJson) {
             cost: sanitizeCost(s.cost),
             photos: Array.isArray(s.photos) ? s.photos.map(sanitizePhoto).filter(Boolean) : [],
             commuteFromPrev: sanitizeCommute(s.commuteFromPrev),
+            historyId: typeof s.historyId === "string" ? s.historyId : "",
           }));
         stopsByDay[dayKey] = normalizeDayStops(cleanStops);
       }
@@ -820,11 +1237,14 @@ export function validateAndNormalizeImport(rawJson) {
           .map((i) => ({
             id: typeof i.id === "string" && i.id ? i.id : createId("idea"),
             name: i.name.trim().slice(0, 100),
+            country: sanitizeCountry(i.country !== undefined ? i.country : tripCountry),
             category: STOP_CATEGORIES.includes(i.category) ? i.category : "",
             address: typeof i.address === "string" ? i.address.trim().slice(0, 300) : "",
             notes: typeof i.notes === "string" ? i.notes.trim().slice(0, 600) : "",
             cost: sanitizeCost(i.cost),
             photos: Array.isArray(i.photos) ? i.photos.map(sanitizePhoto).filter(Boolean) : [],
+            visited: Boolean(i.visited),
+            historyId: typeof i.historyId === "string" ? i.historyId : "",
           }))
       : [];
 
@@ -855,6 +1275,7 @@ export function validateAndNormalizeImport(rawJson) {
     trips.push({
       id: typeof t.id === "string" && t.id ? t.id : createId("trip"),
       title: t.title.trim().slice(0, 80),
+      country: tripCountry,
       startDate,
       endDate,
       currency: typeof t.currency === "string" && t.currency.trim() ? t.currency.trim().slice(0, 4) : "$",
@@ -867,6 +1288,10 @@ export function validateAndNormalizeImport(rawJson) {
     });
   }
 
+  const history = Array.isArray(sourceState.history)
+    ? sourceState.history.map(sanitizeHistoryItem).filter(Boolean)
+    : [];
+
   const activeTripId = trips.some((t) => t.id === sourceState.activeTripId)
     ? sourceState.activeTripId
     : trips.length
@@ -874,7 +1299,7 @@ export function validateAndNormalizeImport(rawJson) {
       : null;
 
   return {
-    state: { version: SCHEMA_VERSION, activeTripId, trips },
+    state: { version: SCHEMA_VERSION, activeTripId, trips, history },
     photos,
   };
 }
@@ -936,6 +1361,7 @@ export function createSeedState() {
   const trip = {
     id: "trip_kyoto_sample",
     title: "Kyoto Mini-Escape",
+    country: "Japan",
     startDate: "2026-05-15",
     endDate: "2026-05-16",
     currency: "$",
@@ -946,6 +1372,7 @@ export function createSeedState() {
         {
           id: "stop_ky_1",
           name: "Kiyomizu-dera Temple",
+          country: "Japan",
           category: "Sightseeing",
           address: "1-294 Kiyomizu, Higashiyama Ward, Kyoto",
           startTime: "08:30",
@@ -954,10 +1381,12 @@ export function createSeedState() {
           cost: 4,
           photos: [{ id: "ph_ky_1", kind: "local", src: "seed_kiyomizu" }],
           commuteFromPrev: null,
+          historyId: "",
         },
         {
           id: "stop_ky_2",
           name: "% Arabica Higashiyama",
+          country: "Japan",
           category: "Food",
           address: "87-5 Hoshinocho, Higashiyama Ward, Kyoto",
           startTime: "10:30",
@@ -966,10 +1395,12 @@ export function createSeedState() {
           cost: 7,
           photos: [],
           commuteFromPrev: { mode: "walk", minutes: 10, note: "Downhill via Matsubara-dori" },
+          historyId: "",
         },
         {
           id: "stop_ky_3",
           name: "Nishiki Market",
+          country: "Japan",
           category: "Food",
           address: "609 Nishidaimonjicho, Nakagyo Ward, Kyoto",
           startTime: "12:00",
@@ -978,10 +1409,12 @@ export function createSeedState() {
           cost: 22,
           photos: [],
           commuteFromPrev: { mode: "bus", minutes: 18, note: "City Bus 207 to Shijo-Takakura" },
+          historyId: "",
         },
         {
           id: "stop_ky_4",
           name: "Pontocho Alley Dinner",
+          country: "Japan",
           category: "Food",
           address: "Pontocho, Nakagyo Ward, Kyoto",
           startTime: "18:30",
@@ -990,12 +1423,14 @@ export function createSeedState() {
           cost: 48,
           photos: [],
           commuteFromPrev: { mode: "walk", minutes: 8, note: "East along Shijo-dori" },
+          historyId: "",
         },
       ],
       "2026-05-16": [
         {
           id: "stop_ky_5",
           name: "Arashiyama Bamboo Grove",
+          country: "Japan",
           category: "Sightseeing",
           address: "Sagaogurayama Tabuchiyamacho, Ukyo Ward, Kyoto",
           startTime: "07:45",
@@ -1004,10 +1439,12 @@ export function createSeedState() {
           cost: 0,
           photos: [{ id: "ph_ky_2", kind: "local", src: "seed_arashiyama" }],
           commuteFromPrev: null,
+          historyId: "",
         },
         {
           id: "stop_ky_6",
           name: "Tenryu-ji Temple & Garden",
+          country: "Japan",
           category: "Sightseeing",
           address: "68 Sagatenryuji Susukinobabacho, Ukyo Ward, Kyoto",
           startTime: "09:15",
@@ -1016,10 +1453,12 @@ export function createSeedState() {
           cost: 5,
           photos: [],
           commuteFromPrev: { mode: "walk", minutes: 6, note: "Exit south to North Gate" },
+          historyId: "",
         },
         {
           id: "stop_ky_7",
           name: "Fushimi Inari Taisha",
+          country: "Japan",
           category: "Sightseeing",
           address: "68 Fukakusa Yabunouchicho, Fushimi Ward, Kyoto",
           startTime: "15:00",
@@ -1028,6 +1467,7 @@ export function createSeedState() {
           cost: 0,
           photos: [],
           commuteFromPrev: { mode: "train", minutes: 35, note: "JR Sagano → Nara Line" },
+          historyId: "",
         },
       ],
     },
@@ -1035,20 +1475,26 @@ export function createSeedState() {
       {
         id: "idea_ky_1",
         name: "Philosopher's Path",
+        country: "Japan",
         category: "Sightseeing",
         address: "Sakyo Ward, Kyoto",
         notes: "Peaceful canal walk lined with small cafés and shrines.",
         cost: 0,
         photos: [],
+        visited: false,
+        historyId: "",
       },
       {
         id: "idea_ky_2",
         name: "Gion Hanamikoji Street",
+        country: "Japan",
         category: "Activity",
         address: "Gion, Higashiyama Ward, Kyoto",
         notes: "Best around dusk; wooden machiya townhouses.",
         cost: 0,
         photos: [],
+        visited: false,
+        historyId: "",
       },
     ],
     bookings: [
@@ -1081,11 +1527,32 @@ export function createSeedState() {
     ],
   };
 
+  const history = [
+    {
+      id: "hist_ky_1",
+      name: "Kinkaku-ji (Golden Pavilion)",
+      country: "Japan",
+      category: "Sightseeing",
+      address: "1 Kinkakujicho, Kita Ward, Kyoto",
+      visitDate: "2026-05-14",
+      rating: 5,
+      goAgain: "Definitely",
+      vibeTags: ["Scenic", "Must-Try"],
+      comments: "Mirror pond reflection in the morning sun was unforgettable.",
+      tip: "Arrive right at 9:00 AM opening before tour groups.",
+      photos: [],
+      sourceTripId: trip.id,
+      sourceTripTitle: trip.title,
+      createdAt: "2026-05-14T09:30:00.000Z",
+    },
+  ];
+
   return {
     state: {
       version: SCHEMA_VERSION,
       activeTripId: trip.id,
       trips: [trip],
+      history,
     },
     photos,
   };

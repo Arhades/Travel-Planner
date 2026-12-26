@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import {
   addBooking,
+  addHistoryItem,
+  addHistoryToTrip,
   addIdea,
   addPackingItem,
   addStop,
@@ -10,26 +12,37 @@ import {
   createSeedState,
   createTrip,
   deleteBooking,
+  deleteHistoryItem,
   deleteIdea,
   deletePackingItem,
   deleteStop,
   deleteTrip,
+  filterHistory,
+  filterIdeas,
   formatDateRange,
   formatDayHeading,
   formatDayPill,
   formatDuration,
   formatMoney,
+  formatShareSpotSnippet,
   formatTimeRange,
   getDayStats,
+  getHistoryCountries,
+  getHistorySummary,
+  getIdeaCountries,
   getMapsHref,
   getPackingCounts,
   getTripCostTotal,
   getTripDayDates,
   loadStarterPacking,
+  markIdeaVisited,
+  markStopVisited,
+  migrateState,
   moveStopToDay,
   moveStopToIdeas,
   normalizeUrl,
   parseLocalDate,
+  pickRandomIdea,
   reorderStop,
   setActiveTrip,
   setCommuteFromPrev,
@@ -37,6 +50,7 @@ import {
   togglePackingItem,
   uncheckAllPacking,
   updateBooking,
+  updateHistoryItem,
   updateIdea,
   updateStop,
   updateTrip,
@@ -275,5 +289,189 @@ assert.equal(Object.keys(cleaned.photos).length, 0);
 
 assert.throws(() => validateAndNormalizeImport("not json"), /valid JSON/);
 assert.throws(() => validateAndNormalizeImport("{}"), /missing the trips list/);
+
+// --- Legacy v1 migration ---
+const legacyState = {
+  activeTripId: "old_trip",
+  trips: [
+    {
+      id: "old_trip",
+      title: "Old Rome Trip",
+      startDate: "2025-04-01",
+      endDate: "2025-04-02",
+      stopsByDay: {
+        "2025-04-01": [{ id: "old_stop", name: "Colosseum", category: "Sightseeing", photos: [] }],
+      },
+      ideas: [{ id: "old_idea", name: "Trastevere", category: "Food", photos: [] }],
+      bookings: [],
+      packing: [],
+    },
+  ],
+};
+const migrated = migrateState(legacyState);
+assert.deepEqual(migrated.history, []);
+assert.equal(migrated.trips[0].country, "");
+assert.equal(migrated.trips[0].stopsByDay["2025-04-01"][0].country, "");
+assert.equal(migrated.trips[0].stopsByDay["2025-04-01"][0].historyId, "");
+assert.equal(migrated.trips[0].ideas[0].country, "");
+assert.equal(migrated.trips[0].ideas[0].visited, false);
+assert.equal(migrated.trips[0].ideas[0].historyId, "");
+
+// Legacy v1 JSON import keeps trips intact and defaults history safely
+const migratedImport = validateAndNormalizeImport(JSON.stringify(legacyState));
+assert.equal(migratedImport.state.trips.length, 1);
+assert.deepEqual(migratedImport.state.history, []);
+
+// --- Country tagging, Ideas filters & randomizer ---
+let s2State = createSeedState().state;
+const multi = createTrip(s2State, {
+  title: "Euro Hop",
+  country: "France",
+  startDate: "2026-10-01",
+  endDate: "2026-10-02",
+});
+s2State = multi.state;
+const euroId = multi.trip.id;
+
+// Stop & Idea inherit trip.country by default
+const inheritedStop = addStop(s2State, euroId, "2026-10-01", { name: "Louvre", category: "Sightseeing" });
+s2State = inheritedStop.state;
+assert.equal(inheritedStop.stop.country, "France");
+
+const frIdea1 = addIdea(s2State, euroId, { name: "Cafe de Flore", category: "Food" });
+s2State = frIdea1.state;
+assert.equal(frIdea1.idea.country, "France");
+
+const frIdea2 = addIdea(s2State, euroId, { name: "Le Marais Bakery", category: "Food", country: "france" });
+s2State = frIdea2.state;
+
+const itIdea = addIdea(s2State, euroId, {
+  name: "Roscioli",
+  country: "Italy",
+  category: "Food",
+  address: "Via dei Giubbonari 21, Rome",
+  notes: "Carbonara is unreal",
+});
+s2State = itIdea.state;
+
+const euroTrip = s2State.trips.find((t) => t.id === euroId);
+assert.deepEqual(getIdeaCountries(euroTrip), ["France", "Italy"]);
+assert.equal(filterIdeas(euroTrip, { country: "France", category: "Food" }).length, 2);
+assert.equal(filterIdeas(euroTrip, { country: "Italy", category: "Stay" }).length, 0);
+
+// Random picker respects filters, skips visited, avoids immediate repeat on re-roll
+const pickA = pickRandomIdea(euroTrip, { country: "France", category: "Food", rng: () => 0 });
+assert.equal(pickA.id, frIdea1.idea.id);
+const pickB = pickRandomIdea(euroTrip, {
+  country: "France",
+  category: "Food",
+  excludeId: pickA.id,
+  rng: () => 0,
+});
+assert.equal(pickB.id, frIdea2.idea.id);
+assert.equal(pickRandomIdea(euroTrip, { country: "Spain" }), null);
+
+// Mark idea as visited -> skipped by pickRandomIdea & creates History item
+const visitedIdeaRes = markIdeaVisited(s2State, euroId, frIdea1.idea.id, {
+  rating: 5,
+  goAgain: "Definitely",
+  vibeTags: ["Cozy", "Must-Try"],
+  comments: "Classic espresso and croissant.",
+  tip: "Grab a terrace seat early.",
+});
+s2State = visitedIdeaRes.state;
+const euroAfterVisit = s2State.trips.find((t) => t.id === euroId);
+assert.equal(euroAfterVisit.ideas.find((i) => i.id === frIdea1.idea.id).visited, true);
+assert.equal(
+  pickRandomIdea(euroAfterVisit, { country: "France", category: "Food", rng: () => 0 }).id,
+  frIdea2.idea.id
+);
+
+// Mark stop as visited carrying over photo & date
+s2State = updateStop(s2State, euroId, "2026-10-01", inheritedStop.stop.id, {
+  photos: [{ id: "ph_hist_local", kind: "local", src: "local_hist_1" }],
+});
+const visitedStopRes = markStopVisited(s2State, euroId, "2026-10-01", inheritedStop.stop.id, {
+  rating: 4,
+  goAgain: "Maybe",
+  vibeTags: ["Crowded"],
+  comments: "Huge museum, worth 3 hours.",
+  tip: "Enter via Porte des Lions.",
+});
+s2State = visitedStopRes.state;
+assert.equal(visitedStopRes.item.visitDate, "2026-10-01");
+assert.equal(visitedStopRes.item.photos.length, 1);
+
+// Direct History add + update + search + summary + filter
+const directHist = addHistoryItem(s2State, {
+  name: "Pizzeria Da Michele",
+  country: "Italy",
+  category: "Food",
+  visitDate: "2026-08-20",
+  rating: 5,
+  goAgain: "Definitely",
+  vibeTags: ["Lively", "Must-Try"],
+  comments: "Simple margherita perfected.",
+  tip: "Cash only; expect a queue.",
+  address: "Via Cesare Sersale 1, Naples",
+});
+s2State = directHist.state;
+s2State = updateHistoryItem(s2State, directHist.item.id, { tip: "Cash only; grab a ticket outside." });
+
+assert.deepEqual(getHistoryCountries(s2State), ["France", "Italy", "Japan"]);
+const summary = getHistorySummary(s2State);
+assert.equal(summary.totalVisited, 4); // 1 Kyoto seed + Cafe de Flore + Louvre + Da Michele
+assert.equal(summary.countriesCount, 3);
+assert.equal(summary.definitelyCount, 3); // Kinkaku-ji + Cafe de Flore + Da Michele
+
+assert.equal(filterHistory(s2State, { country: "Italy" }).length, 1);
+assert.equal(filterHistory(s2State, { ratingFilter: "definitely" }).length, 3);
+assert.equal(filterHistory(s2State, { ratingFilter: "5" }).length, 3);
+assert.equal(filterHistory(s2State, { ratingFilter: "4plus" }).length, 4);
+assert.equal(filterHistory(s2State, { query: "cash only" }).length, 1);
+assert.equal(filterHistory(s2State, { query: "cozy" }).length, 1);
+assert.equal(filterHistory(s2State, { query: "mirror pond" }).length, 1);
+
+// Share Spot snippets
+const ideaSnippet = formatShareSpotSnippet(itIdea.idea);
+assert.match(ideaSnippet, /Roscioli \(Italy\) · Food/);
+assert.match(ideaSnippet, /Carbonara is unreal/);
+assert.match(ideaSnippet, /https:\/\/www\.google\.com\/maps\/search/);
+
+const histSnippet = formatShareSpotSnippet(s2State.history.find((h) => h.id === directHist.item.id));
+assert.match(histSnippet, /Pizzeria Da Michele \(Italy\) · ★ 5\/5 · Go again: Definitely/);
+assert.match(histSnippet, /Tip: Cash only; grab a ticket outside\./);
+
+// Add to Trip from History (both Ideas and Day stop)
+const beforeIdeasCount = s2State.trips.find((t) => t.id === euroId).ideas.length;
+s2State = addHistoryToTrip(s2State, directHist.item.id, euroId, "ideas");
+assert.equal(s2State.trips.find((t) => t.id === euroId).ideas.length, beforeIdeasCount + 1);
+const beforeDay2Count = (s2State.trips.find((t) => t.id === euroId).stopsByDay["2026-10-02"] || []).length;
+s2State = addHistoryToTrip(s2State, directHist.item.id, euroId, "2026-10-02");
+assert.equal(s2State.trips.find((t) => t.id === euroId).stopsByDay["2026-10-02"].length, beforeDay2Count + 1);
+
+// Backup collects History local photos too and round-trips History intact
+assert.equal(collectReferencedPhotoIds(s2State).has("local_hist_1"), true);
+const fullBackup = buildBackupPayload(s2State, {
+  local_hist_1: "data:image/jpeg;base64,/9j/4AAQ",
+});
+assert.equal(fullBackup.photos.local_hist_1, "data:image/jpeg;base64,/9j/4AAQ");
+const fullRoundTrip = validateAndNormalizeImport(JSON.stringify(fullBackup));
+assert.equal(fullRoundTrip.state.history.length, 4);
+assert.equal(fullRoundTrip.photos.local_hist_1, "data:image/jpeg;base64,/9j/4AAQ");
+
+// Deleting History item clears linked idea.visited & stop.historyId
+s2State = deleteHistoryItem(s2State, visitedIdeaRes.item.id);
+assert.equal(
+  s2State.trips.find((t) => t.id === euroId).ideas.find((i) => i.id === frIdea1.idea.id).visited,
+  false
+);
+s2State = deleteHistoryItem(s2State, visitedStopRes.item.id);
+assert.equal(
+  s2State.trips
+    .find((t) => t.id === euroId)
+    .stopsByDay["2026-10-01"].find((s) => s.id === inheritedStop.stop.id).historyId,
+  ""
+);
 
 console.log("All Travel Planner store tests passed.");
