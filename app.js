@@ -85,6 +85,7 @@ import {
   pushStateToCloud,
   signIn,
   signOut,
+  signUp,
   subscribeToSpace,
 } from "./sync.js";
 

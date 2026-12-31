@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { buildTripDocx } from "./docx.js";
 import {
   addBooking,
@@ -573,5 +574,33 @@ assert.equal(zipText.includes("Arrive right at 9:00 AM opening before tour group
 assert.equal(zipText.includes("TargetMode=\"External\""), true);
 assert.equal(zipText.includes("Line 1\u0007"), false);
 assert.equal(zipText.includes("Line 2 &amp; cash only"), true);
+
+// --- Static import/export sanity check for app.js ---
+const appSrc = readFileSync(new URL("./app.js", import.meta.url), "utf8");
+const moduleFiles = ["./store.js", "./db.js", "./docx.js", "./sync.js"];
+const exportedByFile = new Map();
+for (const file of moduleFiles) {
+  const src = readFileSync(new URL(file, import.meta.url), "utf8");
+  const names = new Set(
+    [...src.matchAll(/export\s+(?:async\s+)?(?:function|const|let|var|class)\s+(\w+)/g)].map(
+      (m) => m[1]
+    )
+  );
+  exportedByFile.set(file, names);
+}
+const importedSymbols = new Set();
+for (const m of appSrc.matchAll(/import\s*\{([^}]*)\}\s*from\s*"(\.\/[^"]+)"/g)) {
+  const file = m[2];
+  if (!exportedByFile.has(file)) continue;
+  const available = exportedByFile.get(file);
+  for (const raw of m[1].split(",")) {
+    const clean = raw.trim();
+    if (!clean) continue;
+    const orig = clean.split(/\s+as\s+/)[0].trim();
+    assert.equal(available.has(orig), true, `Missing export ${orig} in ${file}`);
+    importedSymbols.add(clean.split(/\s+as\s+/).at(-1).trim());
+  }
+}
+assert.equal(importedSymbols.has("signUp"), true, "app.js must import signUp from sync.js");
 
 console.log("All Travel Planner store tests passed.");
