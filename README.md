@@ -8,7 +8,7 @@ Minimalist, mobile-first, 100% offline day-by-day travel planner inspired by Wan
 - **Place cards:** Time ranges, category pills, Google Maps link (opens in a new tab), notes, optional cost estimate, and multiple photos (compressed client-side and stored in IndexedDB) with a tap-to-view lightbox.
 - **Commute connectors:** Tap between any two stops to set mode (walk, train, drive, bus, bike, ferry), duration, and optional transit note.
 - **Companion tabs:** **Ideas** (country/category filters, `Pick a Spot` randomizer, one-tap Assign to Day), **Bookings** (confirmation codes with one-tap Copy), **Packing** (live counter, categories, Uncheck all, starter checklist), and **History** (visited places across all trips with ratings, "Go again?" verdicts, vibe tags, practical tips, search, summary strip, Share Spot copy, and Add-to-Trip).
-- **Backup & print:** Export/import full JSON backups (including countries, history reviews, and photos) and a clean Print / Save-as-PDF itinerary view inside Settings.
+- **Backup, Docs & print:** Export any single trip to a formatted offline **`.docx`** file (Word / Google Docs / Pages), export/import full JSON backups (including countries, history reviews, and photos), and print/save as PDF inside Settings.
 - **Couple Sync (Supabase):** Optional email/password sign-in with a shared space invite code, Realtime live updates, private Storage photo sync, and offline-first conflict-safe merging on top of `IndexedDB`.
 - **100% offline:** Full app shell cached by `sw.js`, all trips and photos stored locally in `IndexedDB`.
 

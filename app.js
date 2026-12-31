@@ -75,6 +75,7 @@ import {
   saveMeta,
   saveState,
 } from "./db.js";
+import { buildTripDocx } from "./docx.js";
 import {
   createCoupleSpace,
   fetchMySpace,
@@ -1555,6 +1556,28 @@ function openSettings() {
   const online = navigator.onLine !== false;
   badge.textContent = online ? "Online · Cached" : "Offline mode";
   badge.classList.toggle("is-offline", !online);
+
+  const select = document.getElementById("export-docx-trip-select");
+  const btn = document.getElementById("export-docx-btn");
+  if (select && btn) {
+    const active = getActiveTrip();
+    if (!state.trips.length) {
+      select.innerHTML = `<option value="">No trips to export</option>`;
+      select.disabled = true;
+      btn.disabled = true;
+    } else {
+      select.innerHTML = state.trips
+        .map((t) => {
+          const range = formatDateRange(t.startDate, t.endDate);
+          const label = range ? `${t.title} · ${range}` : t.title;
+          return `<option value="${esc(t.id)}"${active && t.id === active.id ? " selected" : ""}>${esc(label)}</option>`;
+        })
+        .join("");
+      select.disabled = false;
+      btn.disabled = false;
+    }
+  }
+  updateSyncIndicators();
   openDialog("settings-dialog");
 }
 
@@ -2486,6 +2509,30 @@ function bindEvents() {
   });
 
   // Settings events
+  document.getElementById("export-docx-btn").addEventListener("click", () => {
+    const select = document.getElementById("export-docx-trip-select");
+    const tripId = select?.value;
+    const trip = state.trips.find((t) => t.id === tripId) || getActiveTrip();
+    if (!trip) {
+      showToast("Create a trip first to export.");
+      return;
+    }
+    try {
+      const { bytes, filename, mimeType } = buildTripDocx(trip, state.history || []);
+      const blob = new Blob([bytes], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      showToast(`Exported "${trip.title}" (.docx).`);
+    } catch (err) {
+      showToast(err.message || "Could not export trip document.");
+    }
+  });
   document.getElementById("export-json-btn").addEventListener("click", handleExportJson);
   document.getElementById("import-json-input").addEventListener("change", (e) => {
     const file = e.target.files?.[0];

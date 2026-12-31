@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { buildTripDocx } from "./docx.js";
 import {
   addBooking,
   addHistoryItem,
@@ -505,5 +506,72 @@ assert.equal(mergeStates(baseSeed, realTrip).trips[0].title, "Our Real Kyoto");
 // Unique trips from both sides are preserved
 const extraRemote = createTrip(partnerCopy, { title: "Osaka Side Trip", startDate: "2026-05-18", endDate: "2026-05-19" }).state;
 assert.equal(mergeStates(baseSeed, extraRemote).trips.length, 2);
+
+// --- Offline .docx trip exporter ---
+const docxSeed = createSeedState().state;
+const docxTrip = docxSeed.trips[0];
+const specialTrip = {
+  ...docxTrip,
+  title: "Kyoto & Osaka <Spring>",
+  stopsByDay: {
+    ...docxTrip.stopsByDay,
+    "2026-05-15": [
+      ...docxTrip.stopsByDay["2026-05-15"],
+      {
+        id: "stop_special",
+        name: "Ramen & Gyoza <Best>",
+        country: "Japan",
+        category: "Food",
+        address: "1-2-3 Teramachi, Kyoto",
+        startTime: "21:00",
+        endTime: "",
+        notes: "Line 1\u0007\nLine 2 & cash only",
+        cost: 15,
+        photos: [],
+        commuteFromPrev: { mode: "walk", minutes: 5, note: "Exit A & turn left" },
+        historyId: "",
+      },
+    ],
+  },
+};
+const exported = buildTripDocx(specialTrip, docxSeed.history);
+assert.equal(
+  exported.mimeType,
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+);
+assert.match(exported.filename, /^kyoto-osaka-spring-\d{4}-\d{2}-\d{2}\.docx$/);
+// Valid ZIP local header signature + EOCD signature present
+const view = new DataView(exported.bytes.buffer, exported.bytes.byteOffset, exported.bytes.byteLength);
+assert.equal(view.getUint32(0, true), 0x04034b50);
+let foundEocd = false;
+for (let i = exported.bytes.length - 22; i >= Math.max(0, exported.bytes.length - 100); i--) {
+  if (view.getUint32(i, true) === 0x06054b50) {
+    foundEocd = true;
+    break;
+  }
+}
+assert.equal(foundEocd, true);
+const zipText = new TextDecoder("utf-8").decode(exported.bytes);
+for (const part of [
+  "[Content_Types].xml",
+  "_rels/.rels",
+  "word/_rels/document.xml.rels",
+  "word/styles.xml",
+  "word/document.xml",
+]) {
+  assert.equal(zipText.includes(part), true, `Missing OOXML part: ${part}`);
+}
+assert.equal(zipText.includes("Kyoto &amp; Osaka &lt;Spring&gt;"), true);
+assert.equal(zipText.includes("Day 1 · Fri, May 15"), true);
+assert.equal(zipText.includes("Kiyomizu-dera Temple"), true);
+assert.equal(zipText.includes("10 min walk"), true);
+assert.equal(zipText.includes("KNR-48291"), true);
+assert.equal(zipText.includes("☑"), true);
+assert.equal(zipText.includes("☐"), true);
+assert.equal(zipText.includes("Kinkaku-ji (Golden Pavilion)"), true);
+assert.equal(zipText.includes("Arrive right at 9:00 AM opening before tour groups."), true);
+assert.equal(zipText.includes("TargetMode=\"External\""), true);
+assert.equal(zipText.includes("Line 1\u0007"), false);
+assert.equal(zipText.includes("Line 2 &amp; cash only"), true);
 
 console.log("All Travel Planner store tests passed.");
