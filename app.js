@@ -403,6 +403,8 @@ async function refreshSyncSession({ quiet = true } = {}) {
     updateSyncIndicators();
     return;
   }
+  const prevUserId = syncUser?.id || "";
+  const prevSpaceId = syncMeta.spaceId || "";
   try {
     const session = await getSession();
     syncUser = session?.user || null;
@@ -435,8 +437,12 @@ async function refreshSyncSession({ quiet = true } = {}) {
   } catch (err) {
     if (!quiet) syncDialogNotice = { kind: "error", text: err.message || "Could not connect to Supabase." };
   } finally {
+    const changedUser = (syncUser?.id || "") !== prevUserId;
+    const changedSpace = (syncMeta.spaceId || "") !== prevSpaceId;
     updateSyncIndicators();
-    if (document.getElementById("sync-dialog")?.open) renderSyncDialog();
+    if (document.getElementById("sync-dialog")?.open && (changedUser || changedSpace || !quiet)) {
+      renderSyncDialog();
+    }
   }
 }
 
@@ -2056,16 +2062,25 @@ function bindEvents() {
       const email = document.getElementById("sync-email-input").value.trim();
       const password = document.getElementById("sync-password-input").value;
       const submitBtn = authForm.querySelector('button[type="submit"]');
-      if (submitBtn) submitBtn.disabled = true;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = syncAuthMode === "signup" ? "Creating account…" : "Signing in…";
+      }
       syncDialogNotice = null;
       try {
         if (syncAuthMode === "signup") {
           const data = await signUp(email, password);
-          if (data?.session?.user) {
+          if (Array.isArray(data?.user?.identities) && data.user.identities.length === 0) {
+            syncDialogNotice = {
+              kind: "error",
+              text: "An account with this email already exists. Try Sign in instead.",
+            };
+          } else if (data?.session?.user) {
             syncUser = data.session.user;
             syncDialogNotice = { kind: "ok", text: "Account created! Create or join a shared space." };
             await refreshSyncSession({ quiet: true });
           } else {
+            syncAuthMode = "signin";
             syncDialogNotice = {
               kind: "ok",
               text: "Check your email to confirm your account, then sign in here.",

@@ -1,6 +1,7 @@
 import {
+  SUPABASE_ESM_FALLBACK,
   SUPABASE_PUBLISHABLE_KEY,
-  SUPABASE_SDK_URL,
+  SUPABASE_SDK_URLS,
   SUPABASE_URL,
 } from "./supabase-config.js";
 import { collectReferencedPhotoIds, mergeStates } from "./store.js";
@@ -16,8 +17,59 @@ function isConfigured() {
   );
 }
 
+function loadScript(url, timeoutMs = 10000) {
+  return new Promise((resolve, reject) => {
+    const script = document.createElement("script");
+    script.src = url;
+    script.async = true;
+    script.crossOrigin = "anonymous";
+    const timer = setTimeout(() => {
+      script.remove();
+      reject(new Error(`Timed out loading ${url}`));
+    }, timeoutMs);
+    script.onload = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    script.onerror = () => {
+      clearTimeout(timer);
+      script.remove();
+      reject(new Error(`Failed to load ${url}`));
+    };
+    document.head.appendChild(script);
+  });
+}
+
+async function loadCreateClient() {
+  if (typeof window !== "undefined" && typeof window.supabase?.createClient === "function") {
+    return window.supabase.createClient;
+  }
+  const errors = [];
+  if (typeof document !== "undefined") {
+    for (const url of SUPABASE_SDK_URLS) {
+      try {
+        await loadScript(url);
+        if (typeof window.supabase?.createClient === "function") {
+          return window.supabase.createClient;
+        }
+        errors.push(`Loaded ${url} but window.supabase.createClient was missing`);
+      } catch (err) {
+        errors.push(err?.message || String(err));
+      }
+    }
+  }
+  try {
+    const mod = await import(SUPABASE_ESM_FALLBACK);
+    if (typeof mod?.createClient === "function") return mod.createClient;
+    errors.push(`Loaded ${SUPABASE_ESM_FALLBACK} but createClient was missing`);
+  } catch (err) {
+    errors.push(err?.message || String(err));
+  }
+  throw new Error(`Could not load Supabase client (${errors.join("; ")})`);
+}
+
 /**
- * Lazily load supabase-js from CDN only when online so offline app startup never blocks or fails.
+ * Lazily load supabase-js only when online so offline app startup never blocks or fails.
  */
 async function getClient() {
   if (!isConfigured()) throw new Error("Supabase is not configured.");
@@ -25,8 +77,8 @@ async function getClient() {
     throw new Error("You're offline. Changes stay saved locally until you reconnect.");
   }
   if (!clientPromise) {
-    clientPromise = import(SUPABASE_SDK_URL)
-      .then(({ createClient }) =>
+    clientPromise = loadCreateClient()
+      .then((createClient) =>
         createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
           auth: {
             persistSession: true,
@@ -37,11 +89,9 @@ async function getClient() {
       )
       .catch((err) => {
         clientPromise = null;
-        throw new Error(
-          err?.message?.includes("fetch")
-            ? "You're offline or cannot reach Supabase right now."
-            : "Could not load Supabase client."
-        );
+        throw err instanceof Error
+          ? err
+          : new Error("Could not load Supabase client.");
       });
   }
   return clientPromise;
@@ -63,7 +113,16 @@ export async function getSession() {
 
 export async function signUp(email, password) {
   const client = await getClient();
-  const { data, error } = await client.auth.signUp({ email, password });
+  const payload = { email, password };
+  if (
+    typeof window !== "undefined" &&
+    (window.location.protocol === "http:" || window.location.protocol === "https:")
+  ) {
+    payload.options = {
+      emailRedirectTo: `${window.location.origin}${window.location.pathname}`,
+    };
+  }
+  const { data, error } = await client.auth.signUp(payload);
   if (error) throw new Error(friendlyError(error));
   return data;
 }
