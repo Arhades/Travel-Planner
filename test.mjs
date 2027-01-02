@@ -25,6 +25,7 @@ import {
   formatDayHeading,
   formatDayPill,
   formatDuration,
+  formatMapsLabel,
   formatMoney,
   formatShareSpotSnippet,
   formatTimeRange,
@@ -99,6 +100,15 @@ assert.equal(
   "https://www.google.com/maps/search/?api=1&query=1-294%20Kiyomizu%2C%20Kyoto"
 );
 assert.equal(getMapsHref("   "), "");
+assert.equal(
+  formatMapsLabel("https://maps.google.com/maps?rlz=1C1CHBF&sca_esv=12345&pvq=veryLongString"),
+  "Open in Google Maps"
+);
+assert.equal(formatMapsLabel("https://maps.app.goo.gl/abc123"), "Open in Google Maps");
+assert.equal(formatMapsLabel("https://www.google.com/maps/place/Tokyo"), "Open in Google Maps");
+assert.equal(formatMapsLabel("https://www.example.com/cafe/menu"), "example.com");
+assert.equal(formatMapsLabel("1-294 Kiyomizu, Kyoto"), "1-294 Kiyomizu, Kyoto");
+assert.equal(formatMapsLabel("   "), "");
 
 // --- Seed data sanity ---
 const seed = createSeedState();

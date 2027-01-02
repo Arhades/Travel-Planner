@@ -665,6 +665,7 @@ a {
   border-radius: var(--radius-md);
   background: var(--surface);
   border: 1px solid var(--border);
+  min-width: 0;
   transition: border-color 150ms var(--ease), opacity 150ms var(--ease), background 150ms var(--ease);
 }
 
@@ -736,16 +737,22 @@ a {
 .stop-address-link {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   margin-top: 6px;
   font-size: 0.82rem;
   font-weight: 500;
   color: var(--ink-2);
   text-decoration: none;
   max-width: 100%;
+  min-width: 0;
+}
+
+.stop-address-link svg {
+  flex: 0 0 auto;
 }
 
 .stop-address-link span {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -969,6 +976,7 @@ a {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
 }
 
 .item-card-head {
@@ -976,6 +984,12 @@ a {
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
+  min-width: 0;
+}
+
+.item-card-head > :first-child {
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .item-card-title {

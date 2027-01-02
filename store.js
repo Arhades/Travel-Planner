@@ -187,6 +187,27 @@ export function getMapsHref(addressOrUrl) {
   return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(trimmed)}`;
 }
 
+export function formatMapsLabel(addressOrUrl) {
+  if (typeof addressOrUrl !== "string") return "";
+  const trimmed = addressOrUrl.trim();
+  if (!trimmed) return "";
+  const direct = normalizeUrl(trimmed);
+  if (!direct) return trimmed;
+  try {
+    const u = new URL(direct);
+    const host = u.hostname.toLowerCase().replace(/^www\./, "");
+    const path = u.pathname.toLowerCase();
+    const isGoogleMaps =
+      /^maps\.google\./.test(host) ||
+      host === "maps.app.goo.gl" ||
+      host === "goo.gl" ||
+      (/(^|\.)google\./.test(host) && path.startsWith("/maps"));
+    return isGoogleMaps ? "Open in Google Maps" : host;
+  } catch {
+    return trimmed;
+  }
+}
+
 function sanitizePhoto(p) {
   if (!p || typeof p !== "object") return null;
   if (p.kind === "local" && typeof p.src === "string" && p.src.trim()) {

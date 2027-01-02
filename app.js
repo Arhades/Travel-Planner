@@ -30,6 +30,7 @@ import {
   formatDayHeading,
   formatDayPill,
   formatDuration,
+  formatMapsLabel,
   formatMoney,
   formatShareSpotSnippet,
   formatTimeRange,
@@ -793,8 +794,8 @@ function renderItinerary(trip, panel) {
                         ${stop.notes ? `<p class="stop-notes">${esc(stop.notes)}</p>` : ""}
                         ${
                           mapsHref
-                            ? `<a class="stop-address-link" href="${esc(mapsHref)}" target="_blank" rel="noopener noreferrer">
-                                ${ICONS.pin}<span>${esc(stop.address)}</span>
+                            ? `<a class="stop-address-link" href="${esc(mapsHref)}" target="_blank" rel="noopener noreferrer" title="${esc(stop.address)}">
+                                ${ICONS.pin}<span>${esc(formatMapsLabel(stop.address))}</span>
                               </a>`
                             : ""
                         }
@@ -932,7 +933,7 @@ function renderIdeas(trip, panel) {
             return `
               <article class="item-card" data-idea-id="${esc(idea.id)}">
                 <div class="item-card-head">
-                  <div>
+                  <div class="stop-main">
                     <div class="stop-meta-row">
                       ${idea.country ? `<span class="pill pill-country">${esc(idea.country)}</span>` : ""}
                       ${idea.category ? `<span class="pill ${catPillClass(idea.category)}">${esc(idea.category)}</span>` : ""}
@@ -943,7 +944,7 @@ function renderIdeas(trip, panel) {
                     ${idea.notes ? `<p class="stop-notes">${esc(idea.notes)}</p>` : ""}
                     ${
                       mapsHref
-                        ? `<a class="stop-address-link" href="${esc(mapsHref)}" target="_blank" rel="noopener noreferrer">${ICONS.pin}<span>${esc(idea.address)}</span></a>`
+                        ? `<a class="stop-address-link" href="${esc(mapsHref)}" target="_blank" rel="noopener noreferrer" title="${esc(idea.address)}">${ICONS.pin}<span>${esc(formatMapsLabel(idea.address))}</span></a>`
                         : ""
                     }
                   </div>
@@ -1212,7 +1213,7 @@ function renderHistoryFeedHtml(activeTrip) {
             ${item.tip ? `<p class="tip-note"><strong>Tip:</strong> ${esc(item.tip)}</p>` : ""}
             ${
               mapsHref
-                ? `<a class="stop-address-link" href="${esc(mapsHref)}" target="_blank" rel="noopener noreferrer">${ICONS.pin}<span>${esc(item.address || "Open in Google Maps")}</span></a>`
+                ? `<a class="stop-address-link" href="${esc(mapsHref)}" target="_blank" rel="noopener noreferrer" title="${esc(item.address || "Open in Google Maps")}">${ICONS.pin}<span>${esc(formatMapsLabel(item.address) || "Open in Google Maps")}</span></a>`
                 : ""
             }
             ${

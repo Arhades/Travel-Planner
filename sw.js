@@ -1,5 +1,5 @@
 // Bump VERSION whenever deploying changes to cached app files.
-const VERSION = "v6";
+const VERSION = "v7";
 const CACHE = `roam-travel-${VERSION}`;
 
 const SHELL = [
